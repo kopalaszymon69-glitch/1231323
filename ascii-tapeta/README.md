@@ -26,7 +26,7 @@ bez dodatkowych bibliotek.
 2. Windows może pokazać niebieskie okno **„System Windows ochronił ten
    komputer”**. To normalne dla programów bez płatnego podpisu cyfrowego.
    Kliknij **Więcej informacji** → **Uruchom mimo to**.
-3. Tapeta zmieni się na zielony ekran powitalny, a w prawym dolnym rogu
+3. Tapeta zmieni się na ciemny, minimalistyczny ekran powitalny, a w prawym dolnym rogu
    (obok zegara) pojawi się ikona programu: czarny kwadrat z zielonym `>_`.
    Jeśli jej nie widzisz, kliknij strzałkę **^** obok zegara.
 

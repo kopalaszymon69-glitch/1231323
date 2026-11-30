@@ -76,7 +76,7 @@ public static class W {
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
 }
 "@
-$h = [W]::FindWindow("AsciiTapetaMain", $null)
+$h = [W]::FindWindow("AsciiTapetaMain", [NullString]::Value)
 Log "Okno programu znalezione: $($h -ne [IntPtr]::Zero)"
 $sb = [System.Windows.Forms.SystemInformation]::VirtualScreen
 [W]::SetCursorPos($sb.Width - 300, $sb.Height - 60) | Out-Null
