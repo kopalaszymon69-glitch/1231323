@@ -8,7 +8,9 @@ Remove-Item -Recurse -Force $out -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force $out | Out-Null
 $work = "$env:RUNNER_TEMP\glyphwall"
 New-Item -ItemType Directory -Force $work | Out-Null
-Copy-Item "$root\dist\Glyphwall.exe" $work
+# Wersja testowa (jeśli jest) ma pierwszeństwo przed wydaną w dist\.
+$src = if (Test-Path "$root\ci\Glyphwall-test.exe") { "$root\ci\Glyphwall-test.exe" } else { "$root\dist\Glyphwall.exe" }
+Copy-Item $src "$work\Glyphwall.exe"
 $exe = "$work\Glyphwall.exe"
 $cfgPath = "$work\Glyphwall.json"
 $results = "$out\wyniki.txt"

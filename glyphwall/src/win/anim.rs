@@ -7,7 +7,7 @@
 
 use super::desktop::{self, Host};
 use super::render::build_anim;
-use super::util::{local_clock, log, wide};
+use super::util::{local_clock, log};
 use super::wallpaper::Monitor;
 use crate::color;
 use crate::config::{Config, Source};
@@ -216,24 +216,14 @@ impl Animator {
             let runner = Runner::with_effect(effect, cols, rows, 0xC0FFEE + i as u64, clock);
             let shown = runner.grid.clone();
             let margin = crate::render::margin_color(&shown, 0);
-            let hwnd = unsafe {
-                let hinst = GetModuleHandleW(None).unwrap_or_default();
-                let title = wide("Glyphwall");
-                CreateWindowExW(
-                    WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW,
-                    SURFACE_CLASS,
-                    PCWSTR(title.as_ptr()),
-                    WS_POPUP,
-                    rect.left,
-                    rect.top,
-                    w,
-                    h,
-                    None,
-                    None,
-                    Some(hinst.into()),
-                    None,
-                )
-                .map_err(|e| format!("Nie można utworzyć okna animacji: {e}"))?
+            let Some(hwnd) = desktop::create_surface(&host, rect, SURFACE_CLASS) else {
+                for s in &surfaces {
+                    let s: &Surface = s;
+                    unsafe {
+                        let _ = DestroyWindow(s.hwnd);
+                    }
+                }
+                return Err("Nie udało się umieścić animacji za ikonami pulpitu".into());
             };
             let mut s = Surface {
                 hwnd,
@@ -252,18 +242,6 @@ impl Animator {
             };
             s.ox = s.ox.max(0);
             s.oy = s.oy.max(0);
-            if !desktop::attach(hwnd, &host, rect) {
-                unsafe {
-                    let _ = DestroyWindow(hwnd);
-                }
-                for s in &surfaces {
-                    let s: &Surface = s;
-                    unsafe {
-                        let _ = DestroyWindow(s.hwnd);
-                    }
-                }
-                return Err("Nie udało się umieścić animacji za ikonami pulpitu".into());
-            }
             log(&format!("Animacja: monitor {} ({}) {}x{} siatka {}x{} komórka {}x{} {:?}", i + 1, s.monitor_id, w, h, cols, rows, s.atlas.cw, s.atlas.ch, host.layout));
             surfaces.push(s);
         }

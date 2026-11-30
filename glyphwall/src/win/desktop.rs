@@ -71,29 +71,71 @@ pub fn find_host() -> Option<Host> {
     }
 }
 
-/// Wstawia okno `hwnd` za ikony pulpitu na pozycji `rect` (współrzędne ekranu).
-pub fn attach(hwnd: HWND, host: &Host, rect: RECT) -> bool {
+/// Tworzy okno animacji od razu jako dziecko warstwy pulpitu i ustawia je
+/// za ikonami na pozycji `rect` (współrzędne ekranu).
+pub fn create_surface(host: &Host, rect: RECT, class: PCWSTR) -> Option<HWND> {
     unsafe {
-        if host.layout == Layout::Raised {
-            let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
-            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex | WS_EX_LAYERED.0 as isize);
-            let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), 255, LWA_ALPHA);
-        }
-        let style = GetWindowLongPtrW(hwnd, GWL_STYLE);
-        SetWindowLongPtrW(hwnd, GWL_STYLE, (style & !(WS_POPUP.0 as isize)) | (WS_CHILD.0 | WS_CLIPSIBLINGS.0) as isize);
-        if SetParent(hwnd, Some(host.parent)).is_err() {
-            log("SetParent nie powiódł się");
-            return false;
-        }
+        let hinst = windows::Win32::System::LibraryLoader::GetModuleHandleW(None).unwrap_or_default();
         let mut pt = POINT { x: rect.left, y: rect.top };
         let _ = ScreenToClient(host.parent, &mut pt);
         let (w, h) = (rect.right - rect.left, rect.bottom - rect.top);
-        let after = match host.layout {
-            Layout::Raised => host.defview,
-            Layout::Classic => Some(HWND_TOP),
+        // W układzie 24H2 okno MUSI być warstwowe (inaczej DWM go nie pokaże).
+        let ex = match host.layout {
+            Layout::Raised => WS_EX_LAYERED | WS_EX_NOACTIVATE,
+            Layout::Classic => WS_EX_NOACTIVATE,
         };
-        let _ = SetWindowPos(hwnd, after, pt.x, pt.y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
-        GetParent(hwnd).is_ok_and(|p| p == host.parent)
+        let hwnd = CreateWindowExW(
+            ex,
+            class,
+            w!("Glyphwall"),
+            WS_CHILD | WS_CLIPSIBLINGS,
+            pt.x,
+            pt.y,
+            w,
+            h,
+            Some(host.parent),
+            None,
+            Some(hinst.into()),
+            None,
+        )
+        .ok()?;
+        if host.layout == Layout::Raised {
+            let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), 255, LWA_ALPHA);
+            // Kolejność: ikony (DefView) → my → tapeta Windows (WorkerW).
+            let _ = SetWindowPos(hwnd, host.defview, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+            if let Some(wk) = find(Some(host.parent), None, w!("WorkerW")) {
+                let _ = SetWindowPos(wk, Some(hwnd), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+            }
+        } else {
+            let _ = SetWindowPos(hwnd, Some(HWND_TOP), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        }
+        let _ = ShowWindow(hwnd, SW_SHOWNA);
+        log_tree(host);
+        Some(hwnd)
+    }
+}
+
+/// Zapisuje w dzienniku układ okien pulpitu (pomaga w diagnozie).
+fn log_tree(host: &Host) {
+    unsafe {
+        let mut line = format!("Drzewo pulpitu ({:?}):", host.layout);
+        let mut c = GetWindow(host.parent, GW_CHILD).ok();
+        let mut n = 0;
+        while let Some(h) = c.filter(|h| !h.is_invalid()) {
+            let mut buf = [0u16; 64];
+            let k = GetClassNameW(h, &mut buf).max(0) as usize;
+            let ex = GetWindowLongPtrW(h, GWL_EXSTYLE) as u32;
+            let vis = IsWindowVisible(h).as_bool();
+            line.push_str(&format!(" [{} ex={:#x} vis={}]", String::from_utf16_lossy(&buf[..k]), ex, vis));
+            c = GetWindow(h, GW_HWNDNEXT).ok();
+            n += 1;
+            if n > 12 {
+                break;
+            }
+        }
+        let pex = GetWindowLongPtrW(host.parent, GWL_EXSTYLE) as u32;
+        line.push_str(&format!(" rodzic ex={pex:#x}"));
+        log(&line);
     }
 }
 
