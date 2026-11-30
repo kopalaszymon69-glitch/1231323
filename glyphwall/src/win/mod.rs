@@ -62,7 +62,7 @@ pub fn run() {
         }
         Some("--exit") => {
             // Zamyka działający program tak jak "Wyjście" w menu.
-            send_copydata(app::COPY_EXIT, &[]);
+            let _ = send_copydata(app::COPY_EXIT, &[]);
             return;
         }
         Some("--restore") => {
@@ -76,10 +76,16 @@ pub fn run() {
     let file_arg = args.iter().find(|a| !a.starts_with("--")).cloned();
 
     // Tylko jedna kopia programu naraz – kolejne przekazują plik pierwszej.
-    let _mutex = unsafe { CreateMutexW(None, true, w!("Local\\Glyphwall.SingleInstance")) };
+    // Wyjątek: jeśli uruchamiasz INNY plik .exe (np. nowszą wersję), stara
+    // kopia sama się zamyka i nowa zajmuje jej miejsce.
+    let mut _mutex = unsafe { CreateMutexW(None, true, w!("Local\\Glyphwall.SingleInstance")) };
     if unsafe { GetLastError() } == ERROR_ALREADY_EXISTS {
-        forward(file_arg.as_deref());
-        return;
+        if file_arg.is_some() || !hand_over() {
+            forward(file_arg.as_deref());
+            return;
+        }
+        log("Przejęcie od poprzedniej wersji programu");
+        _mutex = unsafe { CreateMutexW(None, true, w!("Local\\Glyphwall.SingleInstance")) };
     }
     log(&format!("Start, wersja {}", env!("CARGO_PKG_VERSION")));
     app::run(paths, file_arg);
@@ -96,19 +102,37 @@ fn message_box(text: &str) {
 /// Przekazuje plik (albo samo "obudź się") do już działającej kopii programu.
 fn forward(file: Option<&str>) {
     let data: Vec<u16> = file.map(wide).unwrap_or_default();
-    send_copydata(if file.is_some() { app::COPY_OPEN_FILE } else { app::COPY_PING }, &data);
+    let _ = send_copydata(if file.is_some() { app::COPY_OPEN_FILE } else { app::COPY_PING }, &data);
 }
 
-fn send_copydata(kind: usize, data: &[u16]) {
+/// Prosi działającą kopię o ustąpienie miejsca, jeśli to inny plik .exe.
+/// Zwraca true, gdy stara kopia się zamknęła.
+fn hand_over() -> bool {
+    let sig = wide(&util::exe_signature());
+    if send_copydata(app::COPY_PING, &sig) != 2 {
+        return false;
+    }
+    // Czekamy, aż stara kopia przywróci tapetę i się zamknie (do 10 s).
+    for _ in 0..100 {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        if unsafe { FindWindowW(app::CLASS_NAME, PCWSTR::null()) }.is_err() {
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            return true;
+        }
+    }
+    false
+}
+
+fn send_copydata(kind: usize, data: &[u16]) -> isize {
     unsafe {
-        let Ok(hwnd) = FindWindowW(app::CLASS_NAME, PCWSTR::null()) else { return };
+        let Ok(hwnd) = FindWindowW(app::CLASS_NAME, PCWSTR::null()) else { return 0 };
         let cds = COPYDATASTRUCT {
             dwData: kind,
             cbData: (data.len() * 2) as u32,
             lpData: if data.is_empty() { std::ptr::null_mut() } else { data.as_ptr() as *mut _ },
         };
         let _ = AllowSetForegroundWindow(ASFW_ANY);
-        SendMessageW(hwnd, WM_COPYDATA, Some(WPARAM(0)), Some(LPARAM(&cds as *const _ as isize)));
+        SendMessageW(hwnd, WM_COPYDATA, Some(WPARAM(0)), Some(LPARAM(&cds as *const _ as isize))).0
     }
 }
 

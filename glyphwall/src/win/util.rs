@@ -81,3 +81,13 @@ pub fn local_clock() -> crate::effects::Clock {
     let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
     crate::effects::Clock { h: t.wHour as u32, m: t.wMinute as u32, s: t.wSecond as u32, ms: t.wMilliseconds as u32 }
 }
+
+/// "Podpis" pliku programu: ścieżka, rozmiar i data zmiany. Inny podpis =
+/// inny plik .exe (np. nowsza wersja).
+pub fn exe_signature() -> String {
+    let p = exe_path();
+    let (size, mtime) = std::fs::metadata(&p)
+        .map(|m| (m.len(), m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(0)))
+        .unwrap_or((0, 0));
+    format!("{}|{}|{}", p.to_string_lossy().to_lowercase(), size, mtime)
+}

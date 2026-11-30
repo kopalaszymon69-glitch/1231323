@@ -745,7 +745,15 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             match cds.dwData {
                 COPY_OPEN_FILE => defer(hwnd, Cmd::OpenFile(text)),
                 COPY_EXIT => defer(hwnd, Cmd::Exit),
-                COPY_PING => defer(hwnd, Cmd::Ping),
+                COPY_PING => {
+                    // Inny plik .exe (np. nowa wersja) – ustępujemy mu miejsca.
+                    if !text.is_empty() && text != super::util::exe_signature() {
+                        log("Uruchomiono inną wersję programu – zamykanie tej kopii");
+                        defer(hwnd, Cmd::Exit);
+                        return LRESULT(2);
+                    }
+                    defer(hwnd, Cmd::Ping)
+                }
                 _ => {}
             }
             LRESULT(1)
