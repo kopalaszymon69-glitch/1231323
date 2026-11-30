@@ -1,13 +1,40 @@
-[1796058324] Start, wersja 0.1.0
-[1796058324] Kopia zapasowa tapety: WallpaperBackup { position: 4, bg_colorref: 0, spi_path: "C:\\Windows\\web\\wallpaper\\Windows\\img0.jpg", monitors: [MonitorBackup { id: "\\\\?\\DISPLAY#MSH062E#5&1a097cd8&0&UID5527112#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}", path: "C:\\Windows\\web\\wallpaper\\Windows\\img0.jpg", copy: "C:\\Users\\runneradmin\\AppData\\Local\\Glyphwall\\kopia_tapety\\monitor1.jpg" }], slideshow_folder: None }
-[1796058324] Tapeta ustawiona w 83 ms
-[1796058397] Polecenie: OpenFile("D:\\a\\1231323\\1231323\\glyphwall\\ci\\krajobraz.jpg")
-[1796058397] Tapeta ustawiona w 21 ms
-[1796058407] Polecenie: OpenFile("D:\\a\\1231323\\1231323\\glyphwall\\ci\\napis.txt")
-[1796058407] Tapeta ustawiona w 10 ms
-[1796058457] Polecenie: Load
-[1796058463] Polecenie: OpenFile("D:\\a\\1231323\\1231323\\glyphwall\\ci\\krajobraz.jpg")
-[1796058463] Tapeta ustawiona w 21 ms
-[1796058470] Polecenie: Exit
-[1796058470] Przywracanie tapety użytkownika
-[1796058470] Koniec
+[1796059652] Start, wersja 0.1.0
+[1796059653] Pulpit: układ Windows 11 24H2+ (Progman)
+[1796059653] Animacja: monitor 1 (\\?\DISPLAY#MSH062E#5&1a097cd8&0&UID5527112#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}) 1024x768 siatka 128x45 komórka 8x17 Raised
+[1796059653] Animacja: start (12 FPS)
+[1796059653] Tapeta ustawiona w 24 ms (Animated)
+[1796059682] Polecenie: Exit
+[1796059682] Animacja: pauza Flags { manual: false, locked: false, display_off: false, battery: false, fullscreen: false }
+[1796059682] Koniec
+[1796059686] Start, wersja 0.1.0
+[1796059686] Pulpit: układ Windows 11 24H2+ (Progman)
+[1796059686] Animacja: monitor 1 (\\?\DISPLAY#MSH062E#5&1a097cd8&0&UID5527112#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}) 1024x768 siatka 128x45 komórka 8x17 Raised
+[1796059686] Animacja: start (12 FPS)
+[1796059686] Tapeta ustawiona w 10 ms (Animated)
+[1796059715] Animacja: pauza Flags { manual: false, locked: false, display_off: false, battery: false, fullscreen: false }
+[1796059736] Animacja: start (12 FPS)
+[1796059751] Polecenie: Exit
+[1796059751] Animacja: pauza Flags { manual: false, locked: false, display_off: false, battery: false, fullscreen: false }
+[1796059751] Koniec
+[1796059755] Start, wersja 0.1.0
+[1796059755] Pulpit: układ Windows 11 24H2+ (Progman)
+[1796059755] Animacja: monitor 1 (\\?\DISPLAY#MSH062E#5&1a097cd8&0&UID5527112#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}) 1024x768 siatka 128x45 komórka 8x17 Raised
+[1796059755] Animacja: start (12 FPS)
+[1796059755] Tapeta ustawiona w 15 ms (Animated)
+[1796059781] Polecenie: Exit
+[1796059781] Animacja: pauza Flags { manual: false, locked: false, display_off: false, battery: false, fullscreen: false }
+[1796059781] Koniec
+[1796059785] Start, wersja 0.1.0
+[1796059785] Pulpit: układ Windows 11 24H2+ (Progman)
+[1796059785] Animacja: monitor 1 (\\?\DISPLAY#MSH062E#5&1a097cd8&0&UID5527112#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}) 1024x768 siatka 128x45 komórka 8x17 Raised
+[1796059785] Animacja: start (12 FPS)
+[1796059785] Tapeta ustawiona w 16 ms (Animated)
+[1796059817] Polecenie: Exit
+[1796059817] Animacja: pauza Flags { manual: false, locked: false, display_off: false, battery: false, fullscreen: false }
+[1796059817] Koniec
+[1796059821] Start, wersja 0.1.0
+[1796059821] Kopia zapasowa tapety: WallpaperBackup { position: 4, bg_colorref: 0, spi_path: "C:\\Windows\\web\\wallpaper\\Windows\\img0.jpg", monitors: [MonitorBackup { id: "\\\\?\\DISPLAY#MSH062E#5&1a097cd8&0&UID5527112#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}", path: "C:\\Windows\\web\\wallpaper\\Windows\\img0.jpg", copy: "C:\\Users\\runneradmin\\AppData\\Local\\Glyphwall\\kopia_tapety\\monitor1.jpg" }], slideshow_folder: None }
+[1796059821] Tapeta ustawiona w 41 ms (Static)
+[1796059845] Polecenie: Exit
+[1796059845] Przywracanie tapety użytkownika
+[1796059845] Koniec
