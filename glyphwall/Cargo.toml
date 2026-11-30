@@ -2,7 +2,7 @@
 name = "glyphwall"
 version = "0.1.0"
 edition = "2021"
-description = "Lekka tapeta ASCII dla Windows 10/11"
+description = "Lightweight ASCII wallpaper engine for Windows 10/11"
 build = "build.rs"
 
 [[bin]]

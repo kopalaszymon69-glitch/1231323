@@ -10,10 +10,10 @@ FILETYPE 0x1
 BEGIN
   BLOCK "StringFileInfo"
   BEGIN
-    BLOCK "041504B0"
+    BLOCK "040904B0"
     BEGIN
       VALUE "CompanyName", "Glyphwall"
-      VALUE "FileDescription", "Glyphwall - lekka tapeta ASCII"
+      VALUE "FileDescription", "Glyphwall - ASCII wallpaper engine"
       VALUE "FileVersion", "0.1.0"
       VALUE "InternalName", "Glyphwall"
       VALUE "OriginalFilename", "Glyphwall.exe"
@@ -23,6 +23,6 @@ BEGIN
   END
   BLOCK "VarFileInfo"
   BEGIN
-    VALUE "Translation", 0x0415, 1200
+    VALUE "Translation", 0x0409, 1200
   END
 END
