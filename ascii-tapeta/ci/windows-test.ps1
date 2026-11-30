@@ -66,6 +66,40 @@ Log "Tapeta po wczytaniu TXT: $(Wall)"
 Shot "3_tekst_txt"
 Measure-App "Tryb statyczny (po 3 zmianach tapety)" 30
 
+# --- Menu w zasobniku i okno wyboru pliku (symulacja kliknięć) ---
+Add-Type @"
+using System;
+using System.Runtime.InteropServices;
+public static class W {
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string c, string t);
+  [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+}
+"@
+$h = [W]::FindWindow("AsciiTapetaMain", $null)
+Log "Okno programu znalezione: $($h -ne [IntPtr]::Zero)"
+$sb = [System.Windows.Forms.SystemInformation]::VirtualScreen
+[W]::SetCursorPos($sb.Width - 300, $sb.Height - 60) | Out-Null
+# prawy przycisk na ikonie (WM_APP+1, WM_RBUTTONUP)
+[W]::PostMessage($h, 0x8001, [IntPtr]1, [IntPtr]0x205) | Out-Null
+Start-Sleep 2
+Shot "5_menu"
+# otwórz podmenu "Kolory" (strzałkami) i zrób zrzut
+[System.Windows.Forms.SendKeys]::SendWait("{UP}{UP}{UP}{UP}{UP}{UP}{UP}{UP}{UP}{UP}{RIGHT}")
+Start-Sleep 1
+Shot "6_podmenu"
+[System.Windows.Forms.SendKeys]::SendWait("{ESC}{ESC}{ESC}")
+Start-Sleep 1
+# podwójne kliknięcie ikony = okno wyboru pliku (WM_LBUTTONDBLCLK)
+[W]::PostMessage($h, 0x8001, [IntPtr]1, [IntPtr]0x203) | Out-Null
+Start-Sleep 4
+Shot "7_wybor_pliku"
+[System.Windows.Forms.SendKeys]::SendWait("$root\ci\krajobraz.jpg{ENTER}")
+Start-Sleep 8
+Log "Tapeta po wyborze pliku w oknie: $(Wall)"
+Shot "8_po_wyborze"
+Log "Ostatnie pliki w ustawieniach: $((Get-Content "$work\AsciiTapeta.json" | ConvertFrom-Json).recent_files -join ' | ')"
+
 Start-Process $exe -ArgumentList "--exit" -Wait
 Start-Sleep 8
 Log "Proces po wyjściu działa: $([bool](Get-Process AsciiTapeta -ErrorAction SilentlyContinue))"
