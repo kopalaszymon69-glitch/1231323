@@ -8,6 +8,7 @@ mod pause;
 mod glyphs;
 mod input;
 mod render;
+mod settings;
 mod tray;
 mod util;
 mod wallpaper;

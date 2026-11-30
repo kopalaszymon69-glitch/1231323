@@ -166,9 +166,10 @@ fn bar(v: f32, width: usize) -> String {
 }
 
 /// Układa nakładkę i nakłada ją na `g` (siatka wyjściowa: kopia tapety).
-pub fn stamp(g: &mut Grid, cfg: &HudConfig, d: &HudData) {
+/// Zwraca prostokąt nakładki w komórkach: (x, y, szerokość, wysokość).
+pub fn stamp(g: &mut Grid, cfg: &HudConfig, d: &HudData) -> Option<(i32, i32, i32, i32)> {
     if !cfg.enabled() || g.cols < 4 || g.rows < 2 {
-        return;
+        return None;
     }
     let dim = color::scale(cfg.color, 0.62);
     let mut lines: Vec<Line> = Vec::new();
@@ -212,7 +213,7 @@ pub fn stamp(g: &mut Grid, cfg: &HudConfig, d: &HudData) {
         }
     }
     if lines.is_empty() {
-        return;
+        return None;
     }
     let w = lines.iter().map(|l| l.cells.len()).max().unwrap_or(0) as i32;
     let h = lines.len() as i32;
@@ -264,6 +265,7 @@ pub fn stamp(g: &mut Grid, cfg: &HudConfig, d: &HudData) {
             }
         }
     }
+    Some((x0, y0, w, h))
 }
 
 #[cfg(test)]

@@ -3,6 +3,7 @@
 use super::anim::{self, Animator};
 use super::colors;
 use super::input;
+use super::settings;
 use super::desktop;
 use super::widget::{self, Btn};
 use super::pause;
@@ -235,6 +236,27 @@ impl App {
                 self.refresh_widget(true);
             }
             Cmd::ShowMenu => {}
+            Cmd::OpenSettings => {
+                let mut walls: Vec<(Cmd, String, bool)> = vec![(
+                    Cmd::Builtin(0),
+                    "Glyphwall (welcome screen)".into(),
+                    matches!(&self.cfg.source, Source::Builtin { id } if id == "welcome"),
+                )];
+                for (i, e) in EFFECTS.iter().enumerate().filter(|(_, e)| crate::effects::is_ready(e)) {
+                    let cur = matches!(&self.cfg.source, Source::Builtin { id } if id == e.id);
+                    walls.push((Cmd::Effect(i), format!("{} · {}", e.category, e.name), cur));
+                }
+                let m = settings::Model { cfg: self.cfg.clone(), paused: self.flags.manual, autostart: super::util::autostart_enabled(), walls };
+                settings::open(m, on_settings);
+            }
+            Cmd::Autostart(on) => {
+                if super::util::set_autostart(on) {
+                    self.cfg.autostart = on;
+                    self.save_cfg();
+                } else {
+                    self.balloon("Error", "Could not change the Windows startup setting.", true);
+                }
+            }
             Cmd::HudToggle(i) => {
                 let c = &mut self.cfg;
                 match i {
@@ -392,7 +414,19 @@ impl App {
         if recreate || !widget::alive() {
             let host = self.animator.as_ref().map(|a| a.host).or_else(desktop::find_host);
             if let Some(h) = host {
-                widget::show(&h, &name, self.flags.manual, on_widget);
+                // Przyciski pod nakładką z zegarem (jeśli jest), inaczej w rogu.
+                let anchor = match self.animator.as_ref().and_then(|a| a.hud_rect()) {
+                    Some(r) => {
+                        let align = match crate::hud::Pos::from_id(&self.cfg.hud_position) {
+                            crate::hud::Pos::TopLeft | crate::hud::Pos::BottomLeft => -1,
+                            crate::hud::Pos::Center => 0,
+                            _ => 1,
+                        };
+                        widget::Anchor::Under(r, align)
+                    }
+                    None => widget::Anchor::Corner,
+                };
+                widget::show(&h, &name, self.flags.manual, anchor, on_widget);
             }
         } else {
             widget::update(&name, self.flags.manual);
@@ -449,6 +483,8 @@ impl App {
             a.set_hud(hud);
         }
         self.update_timer();
+        // Przyciski idą za nakładką (inna pozycja/rozmiar).
+        self.refresh_widget(true);
     }
 
     fn set_color(&mut self, key: String, slot: String, val: Option<u32>) {
@@ -666,6 +702,7 @@ impl App {
     fn exit(&mut self) {
         widget::hide();
         colors::close();
+        settings::close();
         self.stop_anim();
         self.restore_wallpaper();
         self.tray.remove();
@@ -959,6 +996,7 @@ pub fn run(paths: Paths, file_arg: Option<String>) {
         anim::register_class();
         widget::register_class();
         input::register_class();
+        settings::register_class();
         colors::register_class();
         let _ = WTSRegisterSessionNotification(hwnd, 0);
         let _ = RegisterPowerSettingNotification(HANDLE(hwnd.0), &GUID_CONSOLE_DISPLAY_STATE, DEVICE_NOTIFY_WINDOW_HANDLE);
@@ -1042,11 +1080,15 @@ fn on_widget(b: Btn) {
     let cmd = match b {
         Btn::Prev => Cmd::Next(-1),
         Btn::Next => Cmd::Next(1),
-        Btn::Pause => Cmd::Pause,
-        Btn::Colors => Cmd::OpenColors,
+        Btn::Settings => Cmd::OpenSettings,
         Btn::Menu => Cmd::ShowMenu,
     };
     defer(main_hwnd(), cmd);
+}
+
+/// Zmiana w oknie ustawień.
+fn on_settings(c: Cmd) {
+    defer(main_hwnd(), c);
 }
 
 /// Tekst wpisany w okienku "custom text".

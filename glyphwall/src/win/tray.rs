@@ -124,6 +124,9 @@ pub enum Cmd {
     HudText,
     SetHudText(String),
     HudColor,
+    /// Okno ustawień.
+    OpenSettings,
+    Autostart(bool),
     /// Plik przekazany z drugiej kopii programu albo okna wyboru pliku.
     OpenFile(String),
     /// Ktoś uruchomił program drugi raz bez pliku.
@@ -191,6 +194,7 @@ const ID_HUD_SIZE: u32 = 1320;
 const ID_HUD_POS: u32 = 1330;
 const ID_HUD_TEXT: u32 = 1340;
 const ID_HUD_COLOR: u32 = 1341;
+const ID_SETTINGS: u32 = 1350;
 const ID_EXIT: u32 = 999;
 const ID_EFFECT: u32 = 1000;
 const ID_OVERLAY: u32 = 1100;
@@ -395,6 +399,7 @@ fn build(m: &MenuModel) -> Menu {
     look.item(ID_INVERT, "Invert brightness", c.invert, true);
     root.sub("Appearance", look);
     root.sep();
+    root.item(ID_SETTINGS, "Settings…", false, true);
     root.item(ID_REFRESH, "Refresh wallpaper", false, true);
     root.item(ID_OPEN_CFG, "Open settings file (JSON)", false, true);
     root.item(ID_RELOAD, "Reload settings", false, true);
@@ -423,6 +428,7 @@ fn decode(id: u32) -> Option<Cmd> {
         ID_BUTTONS => Cmd::ToggleButtons,
         ID_HUD_TEXT => Cmd::HudText,
         ID_HUD_COLOR => Cmd::HudColor,
+        ID_SETTINGS => Cmd::OpenSettings,
         _ => {
             if let Some(i) = r(ID_RECENT, 10) {
                 Cmd::Recent(i)

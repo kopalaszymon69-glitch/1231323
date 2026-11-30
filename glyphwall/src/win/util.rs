@@ -91,3 +91,41 @@ pub fn exe_signature() -> String {
         .unwrap_or((0, 0));
     format!("{}|{}|{}", p.to_string_lossy().to_lowercase(), size, mtime)
 }
+
+// ---------------------------------------------------------------------------
+// Autostart z Windows (HKCU\Software\Microsoft\Windows\CurrentVersion\Run)
+// ---------------------------------------------------------------------------
+
+const RUN_KEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+
+pub fn set_autostart(on: bool) -> bool {
+    use windows::Win32::System::Registry::*;
+    unsafe {
+        let mut key = HKEY::default();
+        let k = wide(RUN_KEY);
+        if RegOpenKeyExW(HKEY_CURRENT_USER, windows::core::PCWSTR(k.as_ptr()), None, KEY_SET_VALUE, &mut key).is_err() {
+            return false;
+        }
+        let name = wide("Glyphwall");
+        let ok = if on {
+            let v = wide(&format!("\"{}\"", exe_path().display()));
+            let bytes = std::slice::from_raw_parts(v.as_ptr() as *const u8, v.len() * 2);
+            RegSetValueExW(key, windows::core::PCWSTR(name.as_ptr()), None, REG_SZ, Some(bytes)).is_ok()
+        } else {
+            let r = RegDeleteValueW(key, windows::core::PCWSTR(name.as_ptr()));
+            r.is_ok() || r == windows::Win32::Foundation::ERROR_FILE_NOT_FOUND
+        };
+        let _ = RegCloseKey(key);
+        ok
+    }
+}
+
+pub fn autostart_enabled() -> bool {
+    use windows::Win32::System::Registry::*;
+    unsafe {
+        let k = wide(RUN_KEY);
+        let name = wide("Glyphwall");
+        let mut size = 0u32;
+        RegGetValueW(HKEY_CURRENT_USER, windows::core::PCWSTR(k.as_ptr()), windows::core::PCWSTR(name.as_ptr()), RRF_RT_REG_SZ, None, None, Some(&mut size)).is_ok()
+    }
+}

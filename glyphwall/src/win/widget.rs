@@ -22,9 +22,17 @@ const CLASS: PCWSTR = w!("GlyphwallButtons");
 pub enum Btn {
     Prev,
     Next,
-    Pause,
-    Colors,
+    Settings,
+    /// Prawy przycisk myszy na przyciskach – menu.
     Menu,
+}
+
+/// Gdzie postawić przyciski: pod nakładką (zegar) albo w rogu ekranu.
+#[derive(Clone, Copy)]
+pub enum Anchor {
+    /// Prostokąt nakładki na ekranie i wyrównanie: -1 lewo, 0 środek, 1 prawo.
+    Under(RECT, i32),
+    Corner,
 }
 
 const BG: u32 = 0x0E0E0E;
@@ -85,9 +93,7 @@ fn layout(st: &mut State, hdc: HDC) {
     x += lw + gap;
     put(Btn::Next, &mut x);
     x += s(3.0, sc);
-    put(Btn::Pause, &mut x);
-    put(Btn::Colors, &mut x);
-    put(Btn::Menu, &mut x);
+    put(Btn::Settings, &mut x);
     st.w = x - gap + pad;
     st.h = b + 2 * pad;
     st.rects = rects;
@@ -166,34 +172,18 @@ fn paint(st: &State, hdc: HDC) {
             match btn {
                 Btn::Prev => poly(mem, &[POINT { x: cx + u / 2, y: cy - u }, POINT { x: cx + u / 2, y: cy + u }, POINT { x: cx - u, y: cy }], col),
                 Btn::Next => poly(mem, &[POINT { x: cx - u / 2, y: cy - u }, POINT { x: cx - u / 2, y: cy + u }, POINT { x: cx + u, y: cy }], col),
-                Btn::Pause => {
-                    if st.paused {
-                        poly(mem, &[POINT { x: cx - u / 2, y: cy - u }, POINT { x: cx - u / 2, y: cy + u }, POINT { x: cx + u, y: cy }], ICON_HOT);
-                    } else {
-                        let bw = s(2.0, sc).max(1);
-                        let g = s(1.5, sc).max(1);
-                        fill(mem, &RECT { left: cx - bw - g, top: cy - u, right: cx - g, bottom: cy + u }, col);
-                        fill(mem, &RECT { left: cx + g, top: cy - u, right: cx + bw + g, bottom: cy + u }, col);
+                Btn::Menu => {}
+                Btn::Settings => {
+                    // Koło zębate: pierścień z 8 zębami.
+                    let rr = s(4.2, sc).max(3);
+                    let back = if st.hover == Some(*btn) { HOVER } else { BG };
+                    for k in 0..8 {
+                        let a = k as f32 * std::f32::consts::FRAC_PI_4;
+                        let (tx, ty) = (cx + ((rr as f32 + s(1.4, sc) as f32) * a.cos()).round() as i32, cy + ((rr as f32 + s(1.4, sc) as f32) * a.sin()).round() as i32);
+                        dot(mem, tx, ty, s(1.3, sc).max(1), col);
                     }
-                }
-                Btn::Colors => {
-                    // Kółko: lewa połowa pełna, prawa pusta (◐).
-                    let rr = s(4.5, sc).max(3);
                     dot(mem, cx, cy, rr, col);
-                    dot(mem, cx, cy, rr - s(1.2, sc).max(1), if st.hover == Some(*btn) { HOVER } else { BG });
-                    fill(mem, &RECT { left: cx - rr + 1, top: cy - rr + 1, right: cx, bottom: cy + rr }, col);
-                    dot(mem, cx, cy, rr - s(1.2, sc).max(1), if st.hover == Some(*btn) { HOVER } else { BG });
-                    poly(
-                        mem,
-                        &[POINT { x: cx, y: cy - rr + 1 }, POINT { x: cx, y: cy + rr - 1 }, POINT { x: cx - rr + 2, y: cy + rr / 2 }, POINT { x: cx - rr + 1, y: cy }, POINT { x: cx - rr + 2, y: cy - rr / 2 }],
-                        col,
-                    );
-                }
-                Btn::Menu => {
-                    let d = s(1.3, sc).max(1);
-                    for k in -1..=1 {
-                        dot(mem, cx + k * s(4.0, sc), cy, d, col);
-                    }
+                    dot(mem, cx, cy, s(1.8, sc).max(1), back);
                 }
             }
         }
@@ -296,7 +286,7 @@ pub fn register_class() {
 }
 
 /// Pokazuje (albo przenosi) przyciski w prawym dolnym rogu głównego monitora.
-pub fn show(host: &Host, name: &str, paused: bool, on_click: fn(Btn)) {
+pub fn show(host: &Host, name: &str, paused: bool, anchor: Anchor, on_click: fn(Btn)) {
     hide();
     unsafe {
         let hm = MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY);
@@ -324,7 +314,23 @@ pub fn show(host: &Host, name: &str, paused: bool, on_click: fn(Btn)) {
         layout(&mut st, sdc);
         ReleaseDC(None, sdc);
         let margin = s(8.0, scale);
-        let mut pt = POINT { x: mi.rcWork.right - st.w - margin, y: mi.rcWork.bottom - st.h - margin };
+        // Pozycja na ekranie: pod nakładką (wyrównana do jej strony) albo w rogu.
+        let (sx, sy) = match anchor {
+            Anchor::Under(r, align) => {
+                let x = match align {
+                    -1 => r.left,
+                    0 => (r.left + r.right - st.w) / 2,
+                    _ => r.right - st.w,
+                };
+                let mut y = r.bottom + s(6.0, scale);
+                if y + st.h > mi.rcWork.bottom {
+                    y = r.top - st.h - s(6.0, scale);
+                }
+                (x.clamp(mi.rcMonitor.left, mi.rcMonitor.right - st.w), y.max(mi.rcMonitor.top))
+            }
+            Anchor::Corner => (mi.rcWork.right - st.w - margin, mi.rcWork.bottom - st.h - margin),
+        };
+        let mut pt = POINT { x: sx, y: sy };
         let _ = ScreenToClient(host.icons_parent, &mut pt);
         let hinst = GetModuleHandleW(None).unwrap_or_default();
         let ex = WS_EX_LAYERED | WS_EX_NOACTIVATE;
@@ -353,7 +359,6 @@ pub fn show(host: &Host, name: &str, paused: bool, on_click: fn(Btn)) {
         st.hwnd = hwnd;
         let _ = host.layout == Layout::Raised;
         // Położenie przycisków na ekranie (dla testów automatycznych).
-        let (sx, sy) = (mi.rcWork.right - st.w - margin, mi.rcWork.bottom - st.h - margin);
         let centers: Vec<String> = st
             .rects
             .iter()

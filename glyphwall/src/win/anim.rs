@@ -68,6 +68,8 @@ pub struct Surface {
     out: Grid,
     /// Czy na tej powierzchni rysujemy nakładkę (główny monitor).
     pub has_hud: bool,
+    /// Gdzie na ekranie jest nakładka (piksele ekranu) – tam trafiają przyciski.
+    pub hud_rect: Option<RECT>,
     ox: i32,
     oy: i32,
     w: i32,
@@ -102,8 +104,13 @@ impl Surface {
     /// Składa klatkę: tapeta + ewentualna nakładka.
     fn compose(&mut self, hud: Option<(&HudConfig, &HudData)>) {
         self.out.cells.copy_from_slice(&self.runner.grid.cells);
+        self.hud_rect = None;
         if let (true, Some((c, d))) = (self.has_hud, hud) {
-            crate::hud::stamp(&mut self.out, c, d);
+            if let Some((x, y, w, h)) = crate::hud::stamp(&mut self.out, c, d) {
+                let (cw, ch) = (self.atlas.cw as i32, self.atlas.ch as i32);
+                let (l, t) = (self.rect.left + self.ox, self.rect.top + self.oy);
+                self.hud_rect = Some(RECT { left: l + x * cw, top: t + y * ch, right: l + (x + w) * cw, bottom: t + (y + h) * ch });
+            }
         }
     }
 
@@ -335,10 +342,7 @@ impl Animator {
             let runner = Runner::with_effect(effect, cols, rows, 0xC0FFEE + i as u64, clock);
             // Nakładka na monitorze głównym (zawierającym punkt 0,0) albo jedynym.
             let has_hud = rect.left <= 0 && rect.top <= 0 && rect.right > 0 && rect.bottom > 0;
-            let mut out = runner.grid.clone();
-            if has_hud {
-                crate::hud::stamp(&mut out, hud, &hud_data);
-            }
+            let out = runner.grid.clone();
             let shown = out.clone();
             let margin = crate::render::margin_color(&shown, 0);
             let Some(hwnd) = desktop::create_surface(&host, rect, SURFACE_CLASS) else {
@@ -367,10 +371,15 @@ impl Animator {
                 shown,
                 out,
                 has_hud,
+                hud_rect: None,
                 covered: false,
             };
             s.ox = s.ox.max(0);
             s.oy = s.oy.max(0);
+            if has_hud {
+                s.compose(Some((hud, &hud_data)));
+                s.shown = s.out.clone();
+            }
             log(&format!("Animacja: monitor {} ({}) {}x{} siatka {}x{} komórka {}x{} {:?}", i + 1, s.monitor_id, w, h, cols, rows, s.atlas.cw, s.atlas.ch, host.layout));
             surfaces.push(s);
         }
@@ -392,6 +401,11 @@ impl Animator {
     /// Czy któraś powierzchnia potrzebuje kolejnych klatek.
     pub fn needs_frames(&self, global_pause: bool, pause_covered: bool) -> bool {
         !global_pause && self.surfaces.iter().any(|s| (!s.is_static() || (s.has_hud && self.hud.enabled())) && !(pause_covered && s.covered))
+    }
+
+    /// Położenie nakładki na ekranie (dla przycisków).
+    pub fn hud_rect(&self) -> Option<RECT> {
+        self.surfaces.iter().find_map(|s| s.hud_rect)
     }
 
     /// Nowe ustawienia nakładki.
