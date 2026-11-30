@@ -44,10 +44,66 @@ fn dir_char(dx: f32, dy: f32) -> char {
 }
 
 // ---------------------------------------------------------------------------
+// Kolory ustawiane przez użytkownika
+// ---------------------------------------------------------------------------
+
+/// Kolory domyślne z listy slotów.
+pub(super) fn slot_defaults<const N: usize>(slots: &[ColorSlot; N]) -> [u32; N] {
+    std::array::from_fn(|i| slots[i].default)
+}
+
+/// Przepisuje kolory od użytkownika (brakujące = domyślne).
+pub(super) fn apply_colors<const N: usize>(dst: &mut [u32; N], slots: &[ColorSlot; N], src: &[u32]) {
+    for i in 0..N {
+        dst[i] = src.get(i).copied().unwrap_or(slots[i].default) & 0xFFFFFF;
+    }
+}
+
+/// RGB → (barwa w stopniach, nasycenie, jasność).
+fn to_hsv(c: u32) -> (f32, f32, f32) {
+    let (r, g, b) = color::to_f(c);
+    let mx = r.max(g).max(b);
+    let d = mx - r.min(g).min(b);
+    let h = if d < 1e-6 {
+        0.0
+    } else if mx == r {
+        60.0 * ((g - b) / d).rem_euclid(6.0)
+    } else if mx == g {
+        60.0 * ((b - r) / d + 2.0)
+    } else {
+        60.0 * ((r - g) / d + 4.0)
+    };
+    (h, if mx > 0.0 { d / mx } else { 0.0 }, mx)
+}
+
+/// Kolor pochodny `c` (zaprojektowany dla koloru bazowego `base`) po zmianie
+/// bazy na `new`: obrót barwy, nasycenie i jasność w tych samych proporcjach.
+/// Dla `new == base` zwraca dokładnie `c` – domyślny wygląd się nie zmienia.
+pub(super) fn tint(c: u32, base: u32, new: u32) -> u32 {
+    if base == new {
+        return c;
+    }
+    let (hc, sc, vc) = to_hsv(c);
+    let (hb, sb, vb) = to_hsv(base);
+    let (hn, sn, vn) = to_hsv(new);
+    let (h, s) = if sb >= 0.08 {
+        (hc + hn - hb, sc * sn / sb)
+    } else {
+        // baza szara (np. biel): przejmij barwę i nasycenie nowego koloru
+        (if sn >= 0.08 { hn } else { hc }, sc + sn)
+    };
+    // jasność: proporcjonalnie, a dla bardzo ciemnej bazy (tło) – przesunięcie
+    let v = if vb >= 0.12 { vc * vn / vb } else { vc + vn - vb };
+    color::hsv(h, s.clamp(0.0, 1.0), v.clamp(0.0, 1.0))
+}
+
+// ---------------------------------------------------------------------------
 // Niebo: statyczne tło + migoczące gwiazdy
 // ---------------------------------------------------------------------------
 
 const STAR_LV: f32 = 10.0;
+/// Odcienie gwiazd (dla gwiazd białych; przy innym kolorze – przebarwione).
+const STAR_TINTS: [u32; 6] = [0xffffff, 0xf4f6ff, 0xd4e0ff, 0xbcd0ff, 0xffefd4, 0xffdcb8];
 
 #[derive(Clone, Copy)]
 struct Star {
@@ -92,17 +148,20 @@ impl Sky {
         let h = g.rows.saturating_sub(1).max(1) as f32;
         for y in 0..g.rows {
             let c = color::lerp(top, bottom, y as f32 / h);
-            self.bg.extend(std::iter::repeat(Cell::new(' ', c, c)).take(g.cols));
+            let len = self.bg.len();
+            self.bg.resize(len + g.cols, Cell::new(' ', c, c));
         }
         self.cur.clear();
         self.cur.extend_from_slice(&self.bg);
     }
 
-    /// Rozsiewa ok. `n` gwiazd tam, gdzie `ok(x, y)` (najjaśniejsze mają `max_b`).
-    fn scatter(&mut self, rng: &mut Rng, n: usize, max_b: f32, ok: impl Fn(usize, usize) -> bool) {
+    /// Rozsiewa ok. `n` gwiazd w kolorze `star` tam, gdzie `ok(x, y)`
+    /// (najjaśniejsze mają jasność `max_b`).
+    fn scatter(&mut self, rng: &mut Rng, n: usize, max_b: f32, star: u32, ok: impl Fn(usize, usize) -> bool) {
         if self.cols == 0 || self.rows == 0 {
             return;
         }
+        let tints = STAR_TINTS.map(|t| tint(t, 0xffffff, star));
         let mut taken = vec![false; self.cols * self.rows];
         for s in &self.stars {
             taken[s.idx as usize] = true;
@@ -126,7 +185,7 @@ impl Sky {
             } else {
                 ('✦', rng.range(0.75, 1.0))
             };
-            let tint = rng.pick(&[0xffffff, 0xf4f6ff, 0xd4e0ff, 0xbcd0ff, 0xffefd4, 0xffdcb8]);
+            let tint = rng.pick(&tints);
             self.stars.push(Star {
                 idx: i as u32,
                 b: b * max_b,
@@ -184,8 +243,12 @@ impl Sky {
 // Meteory: głowa + gasnący ślad iskier (bufor cykliczny)
 // ---------------------------------------------------------------------------
 
+/// Gradienty śladu (zaprojektowane dla kolorów bazowych MET_*_BASE).
 const MET_COOL: [(f32, u32); 5] = [(0.0, 0x1a1c4a), (0.3, 0x34548e), (0.55, 0x7ca2e0), (0.8, 0xd6e6ff), (1.0, 0xffffff)];
 const MET_WARM: [(f32, u32); 5] = [(0.0, 0x34120a), (0.3, 0x7e3c18), (0.55, 0xd88c40), (0.8, 0xffdc9c), (1.0, 0xfffcf0)];
+const MET_COOL_BASE: u32 = 0x7ca2e0;
+const MET_WARM_BASE: u32 = 0xd88c40;
+const MET_LV: usize = 11; // poziomy jasności śladu (0..=MET_LV)
 
 #[derive(Clone, Copy, Default)]
 struct Spark {
@@ -203,14 +266,24 @@ struct Trails {
     buf: Vec<Spark>,
     head: usize,
     tau: f32,
+    /// Paleta śladu [chłodna, ciepła] dla poziomów 0..=MET_LV.
+    pal: [[u32; MET_LV + 1]; 2],
+    /// Kolor głowy [chłodna, ciepła].
+    heads: [u32; 2],
 }
 
 impl Trails {
-    fn reset(&mut self, cap: usize, tau: f32) {
+    fn reset(&mut self, cap: usize, tau: f32, cool: u32, warm: u32) {
         self.buf.clear();
         self.buf.resize(cap.max(1), Spark::default());
         self.head = 0;
         self.tau = tau;
+        for i in 0..=MET_LV {
+            let v = i as f32 / MET_LV as f32;
+            self.pal[0][i] = tint(gradient(&MET_COOL, v), MET_COOL_BASE, cool);
+            self.pal[1][i] = tint(gradient(&MET_WARM, v), MET_WARM_BASE, warm);
+        }
+        self.heads = [tint(0xf2f6ff, MET_COOL_BASE, cool), tint(0xfff4dc, MET_WARM_BASE, warm)];
     }
 
     fn push(&mut self, g: &mut Grid, sky: &Sky, s: Spark) {
@@ -244,14 +317,14 @@ impl Trails {
             if !s.live {
                 continue;
             }
-            let v = quant(self.heat(&s, t), 12);
+            let li = (self.heat(&s, t).clamp(0.0, 1.0) * MET_LV as f32).round() as usize;
+            let v = li as f32 / MET_LV as f32;
             let idx = s.idx as usize;
             let bgc = sky.cur[idx].bg;
-            let pal: &[(f32, u32)] = if s.warm { &MET_WARM } else { &MET_COOL };
-            let fg = color::lerp(bgc, gradient(pal, v), (v / 0.2).min(1.0));
-            let ch = if v > 0.42 {
+            let fg = color::lerp(bgc, self.pal[s.warm as usize][li], (v / 0.2).min(1.0));
+            let ch = if v > 0.28 {
                 s.ch
-            } else if v > 0.18 {
+            } else if v > 0.13 {
                 '·'
             } else {
                 '.'
@@ -331,7 +404,7 @@ impl Meteor {
         }
     }
 
-    fn draw_head(&self, g: &mut Grid, sky: &Sky, ground: &[u16]) {
+    fn draw_head(&self, g: &mut Grid, sky: &Sky, trails: &Trails, ground: &[u16]) {
         if !self.live {
             return;
         }
@@ -343,7 +416,7 @@ impl Meteor {
         let idx = iy as usize * g.cols + ix as usize;
         let bgc = sky.cur[idx].bg;
         let v = quant(self.heat * e, 6);
-        let fg = color::lerp(bgc, if self.warm { 0xfff4dc } else { 0xf2f6ff }, 0.35 + 0.65 * v);
+        let fg = color::lerp(bgc, trails.heads[self.warm as usize], 0.35 + 0.65 * v);
         g.cells[idx] = Cell::new(if v > 0.75 { '✦' } else { '*' }, fg, bgc);
     }
 }
@@ -352,8 +425,16 @@ impl Meteor {
 // Gwiaździste niebo
 // ===========================================================================
 
+static STARRY_SLOTS: [ColorSlot; 4] = [
+    ColorSlot { id: "bg", name: "Tło", default: 0x01020a },
+    ColorSlot { id: "stars", name: "Gwiazdy", default: 0xffffff },
+    ColorSlot { id: "milky_way", name: "Droga Mleczna", default: 0x7a80b0 },
+    ColorSlot { id: "meteor", name: "Spadająca gwiazda", default: MET_COOL_BASE },
+];
+
 #[derive(Default)]
 struct StarrySky {
+    col: [u32; 4],
     sky: Sky,
     trails: Trails,
     met: Meteor,
@@ -362,8 +443,10 @@ struct StarrySky {
 
 impl Effect for StarrySky {
     fn init(&mut self, g: &mut Grid, cx: &mut Ctx) {
+        let [bg, stars, milky, meteor] = self.col;
+        let d = slot_defaults(&STARRY_SLOTS);
         let (w, h) = (g.cols, g.rows);
-        self.sky.reset(g, 0x01020a, 0x060917);
+        self.sky.reset(g, bg, tint(0x060917, d[0], bg));
         // Droga Mleczna: ukośny pas, gęstość z szumu, ciemna szczelina pyłowa
         let (x0, y0) = (0.0, h as f32 * ASPECT * 0.95);
         let (lx, ly) = (w as f32, -(h as f32) * ASPECT * 0.9);
@@ -383,12 +466,13 @@ impl Effect for StarrySky {
                 band[y * w + x] = (core * (0.25 + 1.3 * (clump - 0.3)).max(0.0) * (0.35 + 0.65 * rift)).clamp(0.0, 1.0);
             }
         }
+        let haze = tint(0x14163a, d[2], milky);
         for (i, &v) in band.iter().enumerate() {
             if v < 0.05 {
                 continue;
             }
             let b0 = self.sky.bg[i].bg;
-            let bg = color::lerp(b0, 0x14163a, quant(v, 8) * 0.7);
+            let bgc = color::lerp(b0, haze, quant(v, 8) * 0.7);
             let p = (hash2(i as i32, 77) & 0xFFFF) as f32 / 65535.0;
             let ch = if p < v * 0.22 {
                 ':'
@@ -399,16 +483,16 @@ impl Effect for StarrySky {
             } else {
                 ' '
             };
-            let fg = color::lerp(bg, 0x7a80b0, 0.25 + 0.5 * quant(v, 6));
-            self.sky.bg[i] = Cell::new(ch, fg, bg);
+            let fg = color::lerp(bgc, milky, 0.25 + 0.5 * quant(v, 6));
+            self.sky.bg[i] = Cell::new(ch, fg, bgc);
         }
         // gwiazdy – gęściej w paśmie
         let n = w * h / 16 + 4;
-        self.sky.scatter(&mut cx.rng, n, 0.95, |x, y| {
+        self.sky.scatter(&mut cx.rng, n, 0.95, stars, |x, y| {
             let p = (hash2(x as i32, y as i32 + 999) & 0xFF) as f32 / 255.0;
             p < 0.4 + 0.6 * band[y * w + x]
         });
-        self.trails.reset(256, 0.2);
+        self.trails.reset(256, 0.2, meteor, meteor);
         self.met = Meteor::default();
         self.next = cx.rng.range(3.0, 8.0);
         self.sky.draw(g, cx.t);
@@ -421,17 +505,25 @@ impl Effect for StarrySky {
             let r = &mut cx.rng;
             let (x, y) = (r.range(0.15, 0.9) * g.cols as f32, r.range(0.0, 0.45) * g.rows as f32);
             let ang = if r.chance(0.5) { r.range(0.6, 1.05) } else { PI - r.range(0.6, 1.05) };
-            self.met = Meteor::new(x, y, ang, r.range(60.0, 90.0), r.range(0.5, 0.9), r.range(0.8, 1.0), r.chance(0.2));
+            self.met = Meteor::new(x, y, ang, r.range(60.0, 90.0), r.range(0.5, 0.9), r.range(0.8, 1.0), false);
             self.next = r.range(7.0, 18.0);
         }
         self.met.advance(cx.dt, cx.t, g, &self.sky, &mut self.trails, &[]);
         self.trails.update(g, &self.sky, cx.t);
-        self.met.draw_head(g, &self.sky, &[]);
+        self.met.draw_head(g, &self.sky, &self.trails, &[]);
+    }
+
+    fn colors(&self) -> &'static [ColorSlot] {
+        &STARRY_SLOTS
+    }
+
+    fn set_colors(&mut self, colors: &[u32]) {
+        apply_colors(&mut self.col, &STARRY_SLOTS, colors);
     }
 }
 
 pub fn starry_sky() -> Box<dyn Effect> {
-    Box::new(StarrySky::default())
+    Box::new(StarrySky { col: slot_defaults(&STARRY_SLOTS), ..Default::default() })
 }
 
 // ===========================================================================
@@ -446,12 +538,21 @@ struct HStar {
 }
 
 const HYP_PAL: [(f32, u32); 5] = [(0.0, 0x101a3a), (0.3, 0x2c4a8a), (0.6, 0x6e98dc), (0.85, 0xc4dcff), (1.0, 0xf4f8ff)];
+const HYP_LV: usize = 9; // poziomy jasności smug (0..=HYP_LV)
+
+static HYPER_SLOTS: [ColorSlot; 3] = [
+    ColorSlot { id: "bg", name: "Tło", default: 0x000004 },
+    ColorSlot { id: "stars", name: "Smugi gwiazd", default: 0x6e98dc },
+    ColorSlot { id: "glow", name: "Poświata w środku", default: 0x060c22 },
+];
 
 #[derive(Default)]
 struct Hyperspace {
+    col: [u32; 3],
     stars: Vec<HStar>,
     bg: Vec<Cell>,
     drawn: Vec<u32>,
+    pal: [u32; HYP_LV + 1],
     cols: usize,
     rows: usize,
     wx: f32,
@@ -460,7 +561,7 @@ struct Hyperspace {
 
 impl Hyperspace {
     const SPEED: f32 = 0.26;
-    const TRAIL: f32 = 0.075;
+    const TRAIL: f32 = 0.065;
 
     fn spawn(&self, rng: &mut Rng, z: f32) -> HStar {
         let (mut x, mut y) = (0.0, 0.0);
@@ -483,11 +584,15 @@ impl Hyperspace {
 
 impl Effect for Hyperspace {
     fn init(&mut self, g: &mut Grid, cx: &mut Ctx) {
+        let [bgcol, stars, glow] = self.col;
         self.cols = g.cols;
         self.rows = g.rows;
         // gwiazdy rodzą się blisko środka i rozlatują na boki
         self.wx = g.cols as f32 * 0.16;
         self.wy = g.rows as f32 * ASPECT * 0.16;
+        for (i, p) in self.pal.iter_mut().enumerate() {
+            *p = tint(gradient(&HYP_PAL, i as f32 / HYP_LV as f32), HYPER_SLOTS[1].default, stars);
+        }
         // tło: delikatna poświata w środku (cel skoku)
         self.bg.clear();
         let s = (g.cols as f32).min(g.rows as f32 * ASPECT).max(1.0) * 0.5;
@@ -496,12 +601,12 @@ impl Effect for Hyperspace {
                 let dx = x as f32 + 0.5 - g.cols as f32 * 0.5;
                 let dy = (y as f32 + 0.5 - g.rows as f32 * 0.5) * ASPECT;
                 let r = (dx * dx + dy * dy).sqrt() / s;
-                let c = color::lerp(0x000004, 0x08102a, quant((1.0 - r / 1.6).max(0.0).powi(3), 12));
+                let c = color::lerp(bgcol, glow, quant((1.0 - r / 1.8).max(0.0).powi(3), 16));
                 self.bg.push(Cell::new(' ', c, c));
             }
         }
         g.cells.copy_from_slice(&self.bg);
-        let n = (g.cols * g.rows / 90).clamp(12, 800);
+        let n = (g.cols * g.rows / 105).clamp(12, 800);
         self.stars.clear();
         for _ in 0..n {
             let z = cx.rng.range(0.06, 1.0);
@@ -529,6 +634,7 @@ impl Effect for Hyperspace {
                 (hx, hy) = self.proj(s.x, s.y, s.z);
             }
             self.stars[k] = s;
+            // ogon = pozycja sprzed chwili (stała w czasie, nie w klatkach)
             let (mut tx, mut ty) = self.proj(s.x, s.y, s.z + Self::TRAIL);
             let (dx, dy) = (hx - tx, hy - ty);
             let len = dx.abs().max(dy.abs());
@@ -546,7 +652,8 @@ impl Effect for Hyperspace {
                     continue;
                 }
                 let idx = (y * cols + x) as usize;
-                let v = quant(b * (0.2 + 0.8 * f), 10);
+                let li = ((b * (0.2 + 0.8 * f)).clamp(0.0, 1.0) * HYP_LV as f32).round() as usize;
+                let v = li as f32 / HYP_LV as f32;
                 let ch = if n == 0 {
                     if v < 0.35 {
                         '.'
@@ -565,25 +672,42 @@ impl Effect for Hyperspace {
                     continue;
                 }
                 let bgc = self.bg[idx].bg;
-                g.cells[idx] = Cell::new(ch, color::lerp(bgc, gradient(&HYP_PAL, v), (v / 0.25).min(1.0)), bgc);
+                g.cells[idx] = Cell::new(ch, color::lerp(bgc, self.pal[li], (v / 0.25).min(1.0)), bgc);
                 if self.drawn.len() < self.drawn.capacity() {
                     self.drawn.push(idx as u32);
                 }
             }
         }
     }
+
+    fn colors(&self) -> &'static [ColorSlot] {
+        &HYPER_SLOTS
+    }
+
+    fn set_colors(&mut self, colors: &[u32]) {
+        apply_colors(&mut self.col, &HYPER_SLOTS, colors);
+    }
 }
 
 pub fn hyperspace() -> Box<dyn Effect> {
-    Box::new(Hyperspace::default())
+    Box::new(Hyperspace { col: slot_defaults(&HYPER_SLOTS), ..Default::default() })
 }
 
 // ===========================================================================
 // Deszcz meteorów
 // ===========================================================================
 
+static SHOWER_SLOTS: [ColorSlot; 5] = [
+    ColorSlot { id: "bg", name: "Tło", default: 0x01020a },
+    ColorSlot { id: "stars", name: "Gwiazdy", default: 0xffffff },
+    ColorSlot { id: "cool", name: "Meteory chłodne", default: MET_COOL_BASE },
+    ColorSlot { id: "warm", name: "Meteory ciepłe", default: MET_WARM_BASE },
+    ColorSlot { id: "hills", name: "Wzgórza", default: 0x030407 },
+];
+
 #[derive(Default)]
 struct MeteorShower {
+    col: [u32; 5],
     sky: Sky,
     trails: Trails,
     mets: [Meteor; 8],
@@ -595,11 +719,11 @@ struct MeteorShower {
 
 impl Effect for MeteorShower {
     fn init(&mut self, g: &mut Grid, cx: &mut Ctx) {
+        let [bg, stars, cool, warm, land] = self.col;
         let (w, h) = (g.cols, g.rows);
-        self.sky.reset(g, 0x01020a, 0x0d1126);
+        self.sky.reset(g, bg, tint(0x0d1126, SHOWER_SLOTS[0].default, bg));
         // sylwetka wzgórz na dole
         self.ground.clear();
-        let land = 0x030407;
         for x in 0..w {
             let n = smooth(0.25, 0.75, fbm(x as f32 * 0.022, 0.3, 4, 11));
             let top = h as f32 * (0.95 - 0.16 * n - 0.02 * noise2(x as f32 * 0.3, 1.0, 12));
@@ -616,8 +740,8 @@ impl Effect for MeteorShower {
             }
         }
         let ground = &self.ground;
-        self.sky.scatter(&mut cx.rng, w * h / 34 + 4, 0.85, |x, y| y + 1 < ground[x] as usize);
-        self.trails.reset(900, 0.3);
+        self.sky.scatter(&mut cx.rng, w * h / 34 + 4, 0.85, stars, |x, y| y + 1 < ground[x] as usize);
+        self.trails.reset(900, 0.3, cool, warm);
         self.mets = [Meteor::default(); 8];
         self.next = 0.6;
         // radiant – punkt, z którego zdają się wylatywać meteory
@@ -638,20 +762,28 @@ impl Effect for MeteorShower {
                 let heat = r.range(0.5, 1.0);
                 *m = Meteor::new(x, y, ang, r.range(32.0, 55.0), r.range(0.9, 1.8), heat, r.chance(0.25));
             }
-            self.next = cx.rng.range(0.5, 2.0);
+            self.next = cx.rng.range(0.5, 1.6);
         }
         for m in self.mets.iter_mut() {
             m.advance(cx.dt, cx.t, g, &self.sky, &mut self.trails, &self.ground);
         }
         self.trails.update(g, &self.sky, cx.t);
         for m in &self.mets {
-            m.draw_head(g, &self.sky, &self.ground);
+            m.draw_head(g, &self.sky, &self.trails, &self.ground);
         }
+    }
+
+    fn colors(&self) -> &'static [ColorSlot] {
+        &SHOWER_SLOTS
+    }
+
+    fn set_colors(&mut self, colors: &[u32]) {
+        apply_colors(&mut self.col, &SHOWER_SLOTS, colors);
     }
 }
 
 pub fn meteor_shower() -> Box<dyn Effect> {
-    Box::new(MeteorShower::default())
+    Box::new(MeteorShower { col: slot_defaults(&SHOWER_SLOTS), ..Default::default() })
 }
 
 // ===========================================================================
@@ -663,6 +795,14 @@ const G_RB: usize = 48; // pasma promienia tekstury
 const G_TA: usize = 256; // rozdzielczość kąta tekstury
 const G_CB: usize = 8; // pasma promienia kolorów
 const G_RAMP: [char; 11] = [' ', '.', '·', ':', '-', '=', '+', '*', '%', '#', '@'];
+
+static GALAXY_SLOTS: [ColorSlot; 5] = [
+    ColorSlot { id: "bg", name: "Tło", default: 0x010106 },
+    ColorSlot { id: "core", name: "Jądro", default: 0xffe0a8 },
+    ColorSlot { id: "arms", name: "Ramiona", default: 0x9cacf0 },
+    ColorSlot { id: "outer", name: "Skraj ramion", default: 0x8a7ee0 },
+    ColorSlot { id: "stars", name: "Gwiazdy", default: 0xffffff },
+];
 
 #[derive(Clone, Copy)]
 struct GCell {
@@ -678,11 +818,13 @@ struct GCell {
 
 #[derive(Default)]
 struct Galaxy {
+    col: [u32; 5],
     sky: Sky,
     cells: Vec<GCell>,
     arm: Vec<f32>,
     tex: Vec<f32>,
     pal: Vec<u32>,
+    lvl: Vec<u8>,
     last: i32,
 }
 
@@ -692,16 +834,19 @@ impl Galaxy {
 
 impl Effect for Galaxy {
     fn init(&mut self, g: &mut Grid, cx: &mut Ctx) {
+        let [bgcol, core_c, arms_c, outer_c, stars] = self.col;
+        let d = slot_defaults(&GALAXY_SLOTS);
         let (w, h) = (g.cols, g.rows);
-        self.sky.reset(g, 0x010106, 0x020208);
+        self.sky.reset(g, bgcol, tint(0x020208, d[0], bgcol));
+        let glow_c = tint(0x16121e, d[0], bgcol);
         let (gx, gy) = (w as f32 * 0.5, h as f32 * 0.5);
         // nachylenie dysku i kąt położenia
-        let (incl, pa) = (0.52f32, -0.3f32);
+        let (incl, pa) = (0.6f32, -0.35f32);
         let (cp, sp) = (pa.cos(), pa.sin());
         let hx = (cp * cp + incl * incl * sp * sp).sqrt();
         let hy = (sp * sp + incl * incl * cp * cp).sqrt();
-        let rad = ((w as f32 * 0.5 / hx).min(h as f32 * ASPECT * 0.5 / hy) * 0.92).max(2.0);
-        let wind = 1.0 / (21f32.to_radians()).tan();
+        let rad = ((w as f32 * 0.5 / hx).min(h as f32 * ASPECT * 0.5 / hy) * 0.85).max(2.0);
+        let wind = 1.0 / (20f32.to_radians()).tan();
         self.cells.clear();
         let mut inside = vec![false; w * h];
         for y in 0..h {
@@ -718,17 +863,17 @@ impl Effect for Galaxy {
                 let th = v.atan2(u);
                 let a = ((th - wind * r.max(0.015).ln()) / TAU * G_ANG as f32).rem_euclid(G_ANG as f32);
                 let core = 1.1 * (-(r / 0.045).powi(2)).exp() + 0.5 * (-r / 0.075).exp();
-                let env = 1.1 * (-r / 0.4).exp() * (1.0 - smooth(0.62, 1.05, r)) * smooth(0.04, 0.2, r);
+                let env = 1.25 * (-r / 0.6).exp() * (1.0 - smooth(0.62, 1.05, r)) * smooth(0.04, 0.2, r);
                 let glow = (core * 0.45 + env * 0.3).min(1.0);
                 let bg0 = self.sky.bg[y * w + x].bg;
-                let bg = color::lerp(bg0, 0x16121e, quant(glow, 8));
+                let bg = color::lerp(bg0, glow_c, quant(glow, 8));
                 self.sky.bg[y * w + x] = Cell::new(' ', bg, bg);
                 self.cells.push(GCell {
                     idx: (y * w + x) as u32,
                     a,
                     core,
                     env,
-                    dith: ((hash2(x as i32, y as i32 + 31) & 0xFFFF) as f32 / 65535.0 - 0.5) * 0.09,
+                    dith: ((hash2(x as i32, y as i32 + 31) & 0xFFFF) as f32 / 65535.0 - 0.5) * 0.05,
                     bg,
                     rb: ((r / 1.12 * G_RB as f32) as usize).min(G_RB - 1) as u8,
                     cb: ((r / 1.0 * G_CB as f32) as usize).min(G_CB - 1) as u8,
@@ -736,31 +881,42 @@ impl Effect for Galaxy {
             }
         }
         // profil ramienia (2 ramiona) i tekstura w układzie spirali
-        self.arm = (0..G_ANG).map(|i| (0.5 + 0.5 * (2.0 * i as f32 / G_ANG as f32 * TAU).cos()).powf(3.0)).collect();
+        self.arm = (0..G_ANG).map(|i| (0.5 + 0.5 * (2.0 * i as f32 / G_ANG as f32 * TAU).cos()).powf(2.6)).collect();
         self.tex.clear();
         for rb in 0..G_RB {
             for j in 0..G_TA {
-                let n = fbm_wrap(j as f32 / G_TA as f32 * 14.0, rb as f32 * 0.4, 14.0, 4, 31);
+                // grudki wydłużone wzdłuż ramion
+                let n = fbm_wrap(j as f32 / G_TA as f32 * 16.0, rb as f32 * 0.12, 16.0, 4, 31);
                 self.tex.push(n);
             }
         }
-        // paleta: jądro żółtawe → ramiona niebiesko-fioletowe
-        let stops = [(0.0, 0xfff2cc), (0.14, 0xffe0a8), (0.32, 0xd8d0e4), (0.5, 0x9cacf0), (0.75, 0x8a7ee0), (1.0, 0x6a56b8)];
+        // paleta: jądro (żółtawe) → ramiona (niebieskie) → skraj (fioletowy)
+        let stops = [
+            (0.0, tint(0xfff2cc, d[1], core_c)),
+            (0.14, core_c),
+            (0.32, tint(0xd8d0e4, d[2], arms_c)),
+            (0.5, arms_c),
+            (0.75, outer_c),
+            (1.0, tint(0x6a56b8, d[3], outer_c)),
+        ];
         let lv = G_RAMP.len();
         self.pal.clear();
         for cb in 0..G_CB {
             let base = gradient(&stops, (cb as f32 + 0.5) / G_CB as f32);
+            let hot = color::lerp(base, 0xffffff, 0.7);
             for l in 0..lv {
                 let f = l as f32 / (lv - 1) as f32;
-                let mut c = color::scale(base, 0.3 + 0.7 * f);
+                let mut c = color::scale(base, 0.45 + 0.55 * f);
                 if f > 0.8 {
-                    c = color::lerp(c, 0xffffff, (f - 0.8) * 2.0);
+                    c = color::lerp(c, hot, (f - 0.8) * 2.0 / 0.7);
                 }
                 self.pal.push(c);
             }
         }
+        // jasność 0..1 → poziom rampy (z korekcją gamma)
+        self.lvl = (0..256).map(|i| ((i as f32 / 255.0).powf(0.8) * (lv - 1) as f32).round() as u8).collect();
         let n = w * h / 45 + 4;
-        self.sky.scatter(&mut cx.rng, n, 0.8, |x, y| !inside[y * w + x]);
+        self.sky.scatter(&mut cx.rng, n, 0.8, stars, |x, y| !inside[y * w + x]);
         self.last = i32::MIN;
         self.sky.draw(g, cx.t);
     }
@@ -779,8 +935,8 @@ impl Effect for Galaxy {
             let ai = ((c.a as i32) + ri) & mask;
             let arm = self.arm[ai as usize];
             let tx = self.tex[c.rb as usize * G_TA + (ai as usize >> 2)];
-            let v = c.core + c.env * (0.05 + arm * (0.15 + 1.3 * tx)) + c.dith;
-            let l = ((v.clamp(0.0, 1.0).powf(0.8)) * (lv - 1) as f32).round() as usize;
+            let v = c.core + c.env * (0.02 + arm * (0.45 + 0.8 * tx)) + c.dith;
+            let l = self.lvl[(v.clamp(0.0, 1.0) * 255.0) as usize] as usize;
             let idx = c.idx as usize;
             g.cells[idx] = if l == 0 {
                 self.sky.cur[idx]
@@ -789,10 +945,18 @@ impl Effect for Galaxy {
             };
         }
     }
+
+    fn colors(&self) -> &'static [ColorSlot] {
+        &GALAXY_SLOTS
+    }
+
+    fn set_colors(&mut self, colors: &[u32]) {
+        apply_colors(&mut self.col, &GALAXY_SLOTS, colors);
+    }
 }
 
 pub fn galaxy() -> Box<dyn Effect> {
-    Box::new(Galaxy::default())
+    Box::new(Galaxy { col: slot_defaults(&GALAXY_SLOTS), ..Default::default() })
 }
 
 // ===========================================================================
@@ -802,8 +966,15 @@ pub fn galaxy() -> Box<dyn Effect> {
 const BH_RB: usize = 40;
 const BH_TA: usize = 256;
 const BH_RAMP: [char; 11] = [' ', '.', '·', ':', '-', '=', '+', '*', '#', '%', '@'];
-const BH_PAL: [(f32, u32); 7] =
-    [(0.0, 0x000000), (0.1, 0x2a0a04), (0.25, 0x6a1e06), (0.45, 0xb8460e), (0.65, 0xf08a2a), (0.82, 0xffc878), (1.0, 0xfff4e0)];
+
+static BH_SLOTS: [ColorSlot; 6] = [
+    ColorSlot { id: "bg", name: "Tło", default: 0x010104 },
+    ColorSlot { id: "shadow", name: "Cień horyzontu", default: 0x000000 },
+    ColorSlot { id: "ember", name: "Żar zewnętrzny", default: 0xb8460e },
+    ColorSlot { id: "disk", name: "Dysk akrecyjny", default: 0xf08a2a },
+    ColorSlot { id: "hot", name: "Najgorętsze światło", default: 0xfff4e0 },
+    ColorSlot { id: "stars", name: "Gwiazdy", default: 0xffffff },
+];
 
 #[derive(Clone, Copy)]
 struct BCell {
@@ -823,11 +994,13 @@ struct Mote {
 
 #[derive(Default)]
 struct BlackHole {
+    col: [u32; 6],
     sky: Sky,
     cells: Vec<BCell>,
     tex: Vec<f32>,
     rot: Vec<i32>,
     pal: Vec<u32>,
+    mote_col: [u32; 2],
     motes: Vec<Mote>,
     drawn: Vec<u32>,
     cx: f32,
@@ -855,14 +1028,16 @@ impl BlackHole {
 
 impl Effect for BlackHole {
     fn init(&mut self, g: &mut Grid, cx: &mut Ctx) {
+        let [bgcol, shadow, ember, disk_c, hot, stars] = self.col;
+        let d = slot_defaults(&BH_SLOTS);
         let (w, h) = (g.cols, g.rows);
-        self.sky.reset(g, 0x010104, 0x030206);
+        self.sky.reset(g, bgcol, tint(0x030206, d[0], bgcol));
         self.cx = w as f32 * 0.5;
         self.cy = h as f32 * 0.5;
         let s = (w as f32).min(h as f32 * ASPECT).max(4.0);
-        self.rs = s * 0.16;
+        self.rs = s * 0.18;
         self.rin = self.rs * 1.55;
-        self.rout = (self.rs * 4.3).min(w as f32 * 0.48).max(self.rin + 1.0);
+        self.rout = (self.rs * 4.0).min(w as f32 * 0.48).max(self.rin + 1.0);
         self.q = 0.15;
         let (rs, rin, rout, q) = (self.rs, self.rin, self.rout, self.q);
         let span = rout - rin;
@@ -875,7 +1050,7 @@ impl Effect for BlackHole {
                 let i = y * w + x;
                 let dx = x as f32 + 0.5 - self.cx;
                 let dy = (y as f32 + 0.5 - self.cy) * ASPECT;
-                let d = (dx * dx + dy * dy).sqrt();
+                let dist = (dx * dx + dy * dy).sqrt();
                 // współrzędne w płaszczyźnie dysku (silnie nachylonego)
                 let (u, wv) = (dx, dy / q);
                 let rho = (u * u + wv * wv).sqrt();
@@ -891,10 +1066,10 @@ impl Effect for BlackHole {
                 let rl = rs * (1.07 + 0.5 * up.powf(1.5) + 0.2 * dn.powi(2));
                 if disk && wv > 0.0 {
                     self.cells.push(BCell { idx: i as u32, a: ang(wv.atan2(u)), base: (prof * dop).min(1.3), rb: rb_of(rho), kind: 0 });
-                } else if d < rs {
-                    self.sky.bg[i] = Cell::new(' ', 0, 0);
-                } else if d < rl {
-                    let f = ((d - rs) / (rl - rs)).clamp(0.0, 1.0);
+                } else if dist < rs {
+                    self.sky.bg[i] = Cell::new(' ', shadow, shadow);
+                } else if dist < rl {
+                    let f = ((dist - rs) / (rl - rs)).clamp(0.0, 1.0);
                     let rho_l = rin + f * span * 0.6;
                     let dop = 1.0 - 0.3 * psi.cos();
                     // wewnętrzna krawędź = pierścień fotonowy (najjaśniejsza)
@@ -904,12 +1079,7 @@ impl Effect for BlackHole {
                 } else if disk {
                     self.cells.push(BCell { idx: i as u32, a: ang(wv.atan2(u)), base: (prof * dop * 0.85).min(1.3), rb: rb_of(rho), kind: 0 });
                 } else {
-                    // delikatna ciepła poświata wokół dysku
-                    let haze = if rho > rout { (-(rho - rout) / (rout * 0.25)).exp() } else { 0.0 };
-                    let b0 = self.sky.bg[i].bg;
-                    let c = color::lerp(b0, 0x120703, quant(haze * 0.8, 10));
-                    self.sky.bg[i] = Cell::new(' ', c, c);
-                    free[i] = d > rs * 1.9 && haze < 0.3;
+                    free[i] = dist > rs * 1.9 && rho > rout * 1.15;
                     continue;
                 }
                 free[i] = false;
@@ -922,8 +1092,19 @@ impl Effect for BlackHole {
             }
         }
         self.rot = vec![0; BH_RB];
-        self.pal = (0..BH_RAMP.len()).map(|l| gradient(&BH_PAL, l as f32 / (BH_RAMP.len() - 1) as f32)).collect();
-        self.sky.scatter(&mut cx.rng, w * h / 40 + 4, 0.8, |x, y| free[y * w + x]);
+        // paleta: ciemny żar → pomarańczowy dysk → białe, najgorętsze wnętrze
+        let stops = [
+            (0.0, bgcol),
+            (0.1, tint(0x2a0a04, d[2], ember)),
+            (0.25, tint(0x6a1e06, d[2], ember)),
+            (0.45, ember),
+            (0.65, disk_c),
+            (0.82, tint(0xffc878, d[3], disk_c)),
+            (1.0, hot),
+        ];
+        self.pal = (0..BH_RAMP.len()).map(|l| gradient(&stops, l as f32 / (BH_RAMP.len() - 1) as f32)).collect();
+        self.mote_col = [tint(0x803010, d[2], ember), tint(0xfff0d0, d[4], hot)];
+        self.sky.scatter(&mut cx.rng, w * h / 40 + 4, 0.8, stars, |x, y| free[y * w + x]);
         let n = ((w * h) / 400).clamp(6, 60);
         self.motes = vec![Mote::default(); n];
         for k in 0..n {
@@ -961,11 +1142,7 @@ impl Effect for BlackHole {
             let l = (v.clamp(0.0, 1.0) * (lv - 1) as f32).round() as usize;
             let idx = c.idx as usize;
             let bgc = self.sky.bg[idx].bg;
-            g.cells[idx] = if l == 0 {
-                self.sky.cur[idx]
-            } else {
-                Cell::new(BH_RAMP[l], self.pal[l], bgc)
-            };
+            g.cells[idx] = if l == 0 { self.sky.cur[idx] } else { Cell::new(BH_RAMP[l], self.pal[l], bgc) };
         }
         // cząstki wciągane spiralnie do środka
         let (cols, rows) = (g.cols as i32, g.rows as i32);
@@ -1013,22 +1190,39 @@ impl Effect for BlackHole {
                     '·'
                 };
                 let bgc = self.sky.bg[idx].bg;
-                g.cells[idx] = Cell::new(ch, color::lerp(0x803010, 0xfff0d0, v), bgc);
+                g.cells[idx] = Cell::new(ch, color::lerp(self.mote_col[0], self.mote_col[1], v), bgc);
                 if self.drawn.len() < self.drawn.capacity() {
                     self.drawn.push(idx as u32);
                 }
             }
         }
     }
+
+    fn colors(&self) -> &'static [ColorSlot] {
+        &BH_SLOTS
+    }
+
+    fn set_colors(&mut self, colors: &[u32]) {
+        apply_colors(&mut self.col, &BH_SLOTS, colors);
+    }
 }
 
 pub fn black_hole() -> Box<dyn Effect> {
-    Box::new(BlackHole::default())
+    Box::new(BlackHole { col: slot_defaults(&BH_SLOTS), ..Default::default() })
 }
 
 // ===========================================================================
 // Układ planetarny
 // ===========================================================================
+
+static SOLAR_SLOTS: [ColorSlot; 6] = [
+    ColorSlot { id: "bg", name: "Tło", default: 0x010207 },
+    ColorSlot { id: "sun", name: "Słońce", default: 0xf4a030 },
+    ColorSlot { id: "orbits", name: "Orbity", default: 0x262e42 },
+    ColorSlot { id: "rocky", name: "Planety skaliste", default: 0x4c90e2 },
+    ColorSlot { id: "giants", name: "Gazowe olbrzymy", default: 0xd8aa74 },
+    ColorSlot { id: "stars", name: "Gwiazdy i księżyce", default: 0xffffff },
+];
 
 #[derive(Clone, Copy)]
 struct Body {
@@ -1041,21 +1235,25 @@ struct Body {
     ring: bool,
 }
 
-const PLANETS: [(char, u32, u8, bool); 7] = [
-    ('•', 0xa49c94, 0, false), // Merkury
-    ('●', 0xe2cc94, 0, false), // Wenus
-    ('●', 0x4c90e2, 1, false), // Ziemia
-    ('•', 0xd0663e, 0, false), // Mars
-    ('●', 0xd8aa74, 2, false), // Jowisz
-    ('●', 0xe6d09c, 0, true),  // Saturn
-    ('●', 0x6a92ea, 1, false), // Neptun
+/// Planety: znak, kolor domyślny, liczba księżyców, pierścień, olbrzym (slot koloru).
+const PLANETS: [(char, u32, u8, bool, bool); 7] = [
+    ('•', 0xa49c94, 0, false, false), // Merkury
+    ('●', 0xe2cc94, 0, false, false), // Wenus
+    ('●', 0x4c90e2, 1, false, false), // Ziemia
+    ('•', 0xd0663e, 0, false, false), // Mars
+    ('●', 0xd8aa74, 2, false, true),  // Jowisz
+    ('●', 0xe6d09c, 0, true, true),   // Saturn
+    ('●', 0x6a92ea, 1, false, true),  // Neptun
 ];
 
 #[derive(Default)]
 struct Solar {
+    col: [u32; 6],
     sky: Sky,
     bodies: Vec<Body>,
     drawn: Vec<u32>,
+    ring_col: u32,
+    moon_col: u32,
     cx: f32,
     cy: f32,
     k: f32,
@@ -1064,14 +1262,21 @@ struct Solar {
 
 impl Effect for Solar {
     fn init(&mut self, g: &mut Grid, cx: &mut Ctx) {
+        let [bgcol, sun, orbits, rocky, giants, stars] = self.col;
+        let d = slot_defaults(&SOLAR_SLOTS);
         let (w, h) = (g.cols, g.rows);
-        self.sky.reset(g, 0x010207, 0x020309);
+        self.sky.reset(g, bgcol, tint(0x020309, d[0], bgcol));
+        self.ring_col = tint(0x9c8c68, d[4], giants);
+        self.moon_col = tint(0xc4c4cc, d[5], stars);
         self.cx = w as f32 * 0.5;
         self.cy = h as f32 * 0.5;
         let s = (w as f32).min(h as f32 * ASPECT).max(4.0);
         self.sun_r = (s * 0.05).clamp(0.8, 7.0);
-        let n = if w >= 60 && h >= 16 {
+        // liczba planet zależna od miejsca (orbity nie mogą się zlewać)
+        let n = if w >= 60 && h >= 44 {
             7
+        } else if w >= 60 && h >= 30 {
+            6
         } else if w >= 30 {
             5
         } else {
@@ -1079,6 +1284,7 @@ impl Effect for Solar {
         };
         let pick: &[usize] = match n {
             7 => &[0, 1, 2, 3, 4, 5, 6],
+            6 => &[1, 2, 3, 4, 5, 6],
             5 => &[0, 2, 3, 4, 5],
             _ => &[2, 4, 5],
         };
@@ -1086,33 +1292,39 @@ impl Effect for Solar {
         let a_min = (self.sun_r * 3.6 + 2.0).min(a_max * 0.3);
         self.k = ((h as f32 * ASPECT * 0.5 - 1.5) / a_max).clamp(0.15, 0.5);
         // słońce z poświatą (statyczne)
+        let (sun_core, sun_glow, sun_spark) = (tint(0xfff2c8, d[1], sun), tint(0x5a2c06, d[1], sun), tint(0xffb040, d[1], sun));
         let glow_r = self.sun_r * 3.4;
+        let mut empty = vec![true; w * h];
         for y in 0..h {
             for x in 0..w {
                 let dx = x as f32 + 0.5 - self.cx;
                 let dy = (y as f32 + 0.5 - self.cy) * ASPECT;
-                let d = (dx * dx + dy * dy).sqrt();
+                let dist = (dx * dx + dy * dy).sqrt();
                 let i = y * w + x;
                 let b0 = self.sky.bg[i].bg;
-                if d < self.sun_r {
-                    // tarcza: jasny środek → pomarańczowy brzeg (kolor tła = pełna komórka)
-                    let f = d / self.sun_r;
-                    let c = color::lerp(0xfff2c8, 0xf4a030, quant(f * f, 8));
+                if dist < self.sun_r {
+                    // tarcza: jasny środek → brzeg (kolor tła = pełna komórka)
+                    let f = dist / self.sun_r;
+                    let c = color::lerp(sun_core, sun, quant(f * f, 8));
                     self.sky.bg[i] = Cell::new(' ', c, c);
-                } else if d < glow_r {
+                    empty[i] = false;
+                } else if dist < glow_r {
                     // poświata: gradient tła + rzadkie iskry korony
-                    let f = (d - self.sun_r) / (glow_r - self.sun_r);
+                    let f = (dist - self.sun_r) / (glow_r - self.sun_r);
                     let gl = quant((1.0 - f).powf(2.2), 12);
-                    let bg = color::lerp(b0, 0x5a2c06, gl);
-                    let ch = if f < 0.5 && (hash2(x as i32, y as i32) % 5) == 0 { '·' } else { ' ' };
-                    self.sky.bg[i] = Cell::new(ch, color::lerp(bg, 0xffb040, 0.5), bg);
+                    let bgc = color::lerp(b0, sun_glow, gl);
+                    let ch = if f < 0.5 && hash2(x as i32, y as i32) % 5 < 1 { '·' } else { ' ' };
+                    self.sky.bg[i] = Cell::new(ch, color::lerp(bgc, sun_spark, 0.5), bgc);
+                    empty[i] = false;
                 }
             }
         }
-        // orbity: kropki co ~2,6 kolumny
+        // orbity: kropki co ~1,9 kolumny, w przygaszonym kolorze planety
         self.bodies.clear();
-        let orbit_col = 0x2c3850;
         for (k, &pi) in pick.iter().enumerate() {
+            let (ch, def, moons, ring, giant) = PLANETS[pi];
+            let col = if giant { tint(def, d[4], giants) } else { tint(def, d[3], rocky) };
+            let orbit_col = color::lerp(orbits, col, 0.22);
             let f = if n > 1 { k as f32 / (n - 1) as f32 } else { 1.0 };
             let a = a_min + (a_max - a_min) * f.powf(1.15);
             let b = a * self.k;
@@ -1122,19 +1334,20 @@ impl Effect for Solar {
                 let (ix, iy) = (x.floor() as i32, y.floor() as i32);
                 if ix >= 0 && iy >= 0 && (ix as usize) < w && (iy as usize) < h {
                     let i = iy as usize * w + ix as usize;
-                    if self.sky.bg[i].ch == ' ' && self.sky.bg[i].bg < 0x080808 {
+                    if empty[i] {
                         let bgc = self.sky.bg[i].bg;
                         self.sky.bg[i] = Cell::new('·', orbit_col, bgc);
+                        empty[i] = false;
                     }
                 }
                 let sp = (a * a * th.sin().powi(2) + b * b * th.cos().powi(2)).sqrt().max(0.2);
-                th += 2.6 / sp;
+                th += 1.9 / sp;
             }
-            let (ch, col, moons, ring) = PLANETS[pi];
             let per = 9.0 * ((a / a_min.max(0.5)).max(1.0)).powf(1.5);
             self.bodies.push(Body { a, per, ph: cx.rng.range(0.0, TAU), ch, col, moons, ring });
             // pas planetoid między Marsem a Jowiszem
-            if pi == 3 && n == 7 {
+            if pi == 3 && n >= 6 {
+                let belt = tint(0x3a3632, d[2], orbits);
                 let a2 = a + (a_max - a_min) / (n - 1) as f32 * 0.5;
                 for _ in 0..(a2 * 0.9) as usize {
                     let th = cx.rng.range(0.0, TAU);
@@ -1143,16 +1356,16 @@ impl Effect for Solar {
                     let (ix, iy) = (x.floor() as i32, y.floor() as i32);
                     if ix >= 0 && iy >= 0 && (ix as usize) < w && (iy as usize) < h {
                         let i = iy as usize * w + ix as usize;
-                        if self.sky.bg[i].ch == ' ' {
+                        if empty[i] {
                             let bgc = self.sky.bg[i].bg;
-                            self.sky.bg[i] = Cell::new('.', 0x3a3632, bgc);
+                            self.sky.bg[i] = Cell::new('.', belt, bgc);
+                            empty[i] = false;
                         }
                     }
                 }
             }
         }
-        let empty: Vec<bool> = self.sky.bg.iter().map(|c| c.ch == ' ' && c.fg == c.bg && c.bg < 0x080808).collect();
-        self.sky.scatter(&mut cx.rng, w * h / 60 + 3, 0.6, |x, y| empty[y * w + x]);
+        self.sky.scatter(&mut cx.rng, w * h / 60 + 3, 0.6, stars, |x, y| empty[y * w + x]);
         self.drawn.clear();
         self.drawn.reserve(64);
         self.sky.draw(g, cx.t);
@@ -1185,8 +1398,8 @@ impl Effect for Solar {
                 continue; // za słońcem
             }
             if b.ring {
-                put(g, &mut self.drawn, &self.sky, px - 1.0, py, '-', 0x9c8c68);
-                put(g, &mut self.drawn, &self.sky, px + 1.0, py, '-', 0x9c8c68);
+                put(g, &mut self.drawn, &self.sky, px - 1.0, py, '-', self.ring_col);
+                put(g, &mut self.drawn, &self.sky, px + 1.0, py, '-', self.ring_col);
             }
             put(g, &mut self.drawn, &self.sky, px, py, b.ch, b.col);
             for m in 0..b.moons {
@@ -1198,14 +1411,22 @@ impl Effect for Solar {
                 if ms < 0.0 && (mx.floor() == px.floor() && my.floor() == py.floor()) {
                     continue;
                 }
-                put(g, &mut self.drawn, &self.sky, mx, my, '·', 0xc4c4cc);
+                put(g, &mut self.drawn, &self.sky, mx, my, '·', self.moon_col);
             }
         }
+    }
+
+    fn colors(&self) -> &'static [ColorSlot] {
+        &SOLAR_SLOTS
+    }
+
+    fn set_colors(&mut self, colors: &[u32]) {
+        apply_colors(&mut self.col, &SOLAR_SLOTS, colors);
     }
 }
 
 pub fn solar_system() -> Box<dyn Effect> {
-    Box::new(Solar::default())
+    Box::new(Solar { col: slot_defaults(&SOLAR_SLOTS), ..Default::default() })
 }
 
 // ===========================================================================
@@ -1216,25 +1437,45 @@ const AU_LV: usize = 7;
 const AU_BANDS: usize = 10;
 const AU_RAMP: [char; AU_LV] = [' ', '\'', '\'', ':', '!', '|', '|'];
 
+static AURORA_SLOTS: [ColorSlot; 5] = [
+    ColorSlot { id: "bg", name: "Tło", default: 0x010208 },
+    ColorSlot { id: "low", name: "Zorza – dolna krawędź", default: 0x4cf0a0 },
+    ColorSlot { id: "high", name: "Zorza – górne promienie", default: 0x7452b8 },
+    ColorSlot { id: "mountains", name: "Góry", default: 0x070b13 },
+    ColorSlot { id: "stars", name: "Gwiazdy", default: 0xffffff },
+];
+
 #[derive(Default)]
 struct Aurora {
+    col: [u32; 5],
     sky: Sky,
     ridge: Vec<u16>,
-    col: Vec<[f32; 6]>,
+    tops: Vec<u16>,
+    ends: Vec<u16>,
+    cols: Vec<[f32; 6]>,
+    coarse: Vec<[f32; 6]>,
     pal: Vec<u32>,
     bgt: Vec<u32>,
     pink: Vec<u32>,
+    prof: Vec<f32>,
+    lvl: Vec<u8>,
+    acc: f32,
 }
 
 impl Aurora {
-    /// Profil pionowy wstęgi: ostra dolna krawędź, wygaszanie ku górze.
+    const PROF_N: usize = 256;
+    /// Najczęstsze przeliczanie wstęg (Hz) – przy wysokim FPS oszczędza procesor.
+    const MAX_HZ: f32 = 20.0;
+    /// Co ile kolumn liczymy wolnozmienny szum (pomiędzy – interpolacja).
+    const STEP: usize = 4;
+
+    /// Profil pionowy wstęgi (h = 0 dolna krawędź, 1 górny koniec), z tablicy.
     #[inline]
-    fn profile(h: f32, edge: f32) -> f32 {
+    fn profile(&self, h: f32, edge: f32) -> f32 {
         if h < 0.0 {
             (1.0 + h / edge).max(0.0)
         } else if h < 1.0 {
-            let k = 1.0 - h;
-            k * k.sqrt() * (0.55 + 0.45 * (-h * 5.0).exp())
+            self.prof[(h * Self::PROF_N as f32) as usize]
         } else {
             0.0
         }
@@ -1243,15 +1484,19 @@ impl Aurora {
 
 impl Effect for Aurora {
     fn init(&mut self, g: &mut Grid, cx: &mut Ctx) {
+        let [bgcol, low, high, far, stars] = self.col;
+        let d = slot_defaults(&AURORA_SLOTS);
         let (w, h) = (g.cols, g.rows);
-        self.sky.reset(g, 0x010208, 0x061222);
-        // góry: dalsze (jaśniejsze, z śniegiem) i bliższe (prawie czarne)
+        self.sky.reset(g, bgcol, tint(0x0a1a2c, d[0], bgcol));
+        // góry: dalsze (jaśniejsze, ze śniegiem) i bliższe (prawie czarne)
         self.ridge.clear();
-        let (far, near, snow) = (0x0c1320, 0x04070b, 0x1f2a3a);
+        let (near, snow) = (tint(0x020305, d[3], far), tint(0x1a2332, d[3], far));
         for x in 0..w {
             let xf = x as f32;
-            let rf = h as f32 * (0.8 - 0.16 * fbm(xf * 0.022, 3.3, 4, 21));
-            let rn = h as f32 * (0.9 - 0.08 * fbm(xf * 0.04, 7.7, 3, 22));
+            let sf = smooth(0.25, 0.78, fbm(xf * 0.02, 3.3, 5, 21));
+            let sn = smooth(0.25, 0.75, fbm(xf * 0.035, 7.7, 4, 22));
+            let rf = h as f32 * (0.86 - 0.22 * sf);
+            let rn = h as f32 * (0.95 - 0.12 * sn);
             let (yf, yn) = (rf.floor().max(0.0) as usize, rn.floor().max(0.0) as usize);
             self.ridge.push(yf.min(yn) as u16);
             for y in yf.min(h)..h {
@@ -1266,7 +1511,7 @@ impl Effect for Aurora {
                     }
                 } else if y == yf && rf - rf.floor() > 0.5 {
                     Cell::new('▄', far, sb)
-                } else if y <= yf + 1 && rf < h as f32 * 0.72 {
+                } else if y <= yf + 1 && rf < h as f32 * 0.71 {
                     // śnieg na najwyższych szczytach
                     Cell::new('▀', snow, far)
                 } else {
@@ -1276,10 +1521,20 @@ impl Effect for Aurora {
             }
         }
         let ridge = &self.ridge;
-        self.sky.scatter(&mut cx.rng, w * h / 40 + 4, 0.75, |x, y| y + 2 < ridge[x] as usize);
-        self.col = vec![[0.0; 6]; w];
+        self.sky.scatter(&mut cx.rng, w * h / 40 + 4, 0.75, stars, |x, y| y + 2 < ridge[x] as usize);
+        self.cols = vec![[0.0; 6]; w];
+        self.coarse = vec![[0.0; 6]; w / Self::STEP + 2];
+        self.tops = self.ridge.clone();
+        self.ends = self.ridge.clone();
         // paleta: zielony u dołu → turkus → fiolet u góry
-        let stops = [(0.0, 0x4cf0a0), (0.25, 0x34e0aa), (0.45, 0x2cb8b8), (0.65, 0x4a7ac8), (0.85, 0x7452b8), (1.0, 0x6040a0)];
+        let stops = [
+            (0.0, low),
+            (0.25, tint(0x34e0aa, d[1], low)),
+            (0.45, tint(0x2cb8b8, d[1], low)),
+            (0.65, tint(0x4a7ac8, d[2], high)),
+            (0.85, high),
+            (1.0, tint(0x6040a0, d[2], high)),
+        ];
         self.pal.clear();
         for b in 0..AU_BANDS {
             let base = gradient(&stops, b as f32 / (AU_BANDS - 1) as f32);
@@ -1287,54 +1542,80 @@ impl Effect for Aurora {
                 self.pal.push(color::scale(base, 0.2 + 0.8 * l as f32 / (AU_LV - 1) as f32));
             }
         }
-        self.pink = (0..AU_LV).map(|l| color::scale(0xd06aa0, 0.2 + 0.6 * l as f32 / (AU_LV - 1) as f32)).collect();
+        // różowawa dolna frędzla
+        let fringe = tint(0xd06aa0, d[2], high);
+        self.pink = (0..AU_LV).map(|l| color::scale(fringe, 0.2 + 0.6 * l as f32 / (AU_LV - 1) as f32)).collect();
+        // ostra dolna krawędź, szybkie wygaszanie ku górze
+        self.prof = (0..Self::PROF_N)
+            .map(|i| {
+                let h = i as f32 / Self::PROF_N as f32;
+                (1.0 - h).powi(2) * (0.6 + 0.4 * (-h * 6.0).exp())
+            })
+            .collect();
+        // natężenie 0..1 → poziom (z korekcją gamma)
+        self.lvl = (0..256).map(|i| ((i as f32 / 255.0).powf(0.75) * (AU_LV - 1) as f32).round() as u8).collect();
         // tło nieba lekko podświetlone przez zorzę (na wiersz i poziom)
+        let lit = tint(0x06261c, d[1], low);
         self.bgt.clear();
         for y in 0..h {
             let sb = self.sky.bg[y * w].bg;
             for l in 0..AU_LV {
-                self.bgt.push(color::lerp(sb, 0x06261c, l as f32 / (AU_LV - 1) as f32 * 0.55));
+                self.bgt.push(color::lerp(sb, lit, l as f32 / (AU_LV - 1) as f32 * 0.55));
             }
         }
+        self.acc = f32::MAX;
         self.sky.draw(g, cx.t);
     }
 
     fn step(&mut self, g: &mut Grid, cx: &mut Ctx) {
         self.sky.twinkle(g, cx.t);
+        self.acc += cx.dt;
+        if self.acc < 1.0 / Self::MAX_HZ {
+            return;
+        }
+        self.acc = 0.0;
         let (w, h) = (g.cols, g.rows);
         let (hf, t) = (h as f32, cx.t);
-        // parametry kolumn: podstawa, wysokość i natężenie dwóch wstęg
+        // parametry wolnozmienne (co STEP kolumn): podstawa, wysokość, natężenie
+        for (k, c) in self.coarse.iter_mut().enumerate() {
+            let xf = (k * Self::STEP) as f32;
+            // wstęga główna: falująca (fałdy) dolna krawędź
+            let b1 = hf * (0.5 + 0.12 * (noise2(xf * 0.008 + t * 0.01, 1.7, 5) * 2.0 - 1.0) + 0.06 * (noise2(xf * 0.03 - t * 0.025, 4.2, 6) * 2.0 - 1.0));
+            let h1 = hf * (0.24 + 0.24 * noise2(xf * 0.015 + t * 0.012, 9.1, 7));
+            let i1 = smooth(0.28, 0.55, fbm(xf * 0.025 + t * 0.025, t * 0.015, 3, 8));
+            // druga, słabsza i wyższa
+            let b2 = hf * (0.3 + 0.08 * (noise2(xf * 0.009 - t * 0.01, 2.9, 15) * 2.0 - 1.0) + 0.04 * (noise2(xf * 0.04 + t * 0.02, 1.1, 19) * 2.0 - 1.0));
+            let h2 = hf * (0.16 + 0.12 * noise2(xf * 0.025 - t * 0.012, 5.5, 16));
+            let i2 = smooth(0.32, 0.6, fbm(xf * 0.03 - t * 0.02, 5.0 + t * 0.015, 3, 18));
+            *c = [b1, h1, i1, b2, h2, i2];
+        }
+        // każda kolumna: interpolacja + własne pionowe promienie
         for x in 0..w {
             let xf = x as f32;
-            let b1 = hf * (0.52 + 0.12 * (noise2(xf * 0.011 + t * 0.012, 1.7, 5) * 2.0 - 1.0) + 0.04 * (noise2(xf * 0.035 - t * 0.03, 4.2, 6) * 2.0 - 1.0));
-            let h1 = hf * (0.24 + 0.16 * noise2(xf * 0.02 + t * 0.015, 9.1, 7));
-            let rays = 0.55 + 0.45 * noise2(xf * 0.45 + t * 0.12, t * 0.08, 9);
-            let i1 = smooth(0.32, 0.72, fbm(xf * 0.016 + t * 0.03, t * 0.02, 3, 8)) * rays;
-            let b2 = hf * (0.34 + 0.1 * (noise2(xf * 0.009 - t * 0.01, 2.9, 15) * 2.0 - 1.0));
-            let h2 = hf * (0.18 + 0.1 * noise2(xf * 0.025 - t * 0.012, 5.5, 16));
-            let rays2 = 0.6 + 0.4 * noise2(xf * 0.5 - t * 0.1, t * 0.07 + 3.0, 17);
-            let i2 = 0.7 * smooth(0.4, 0.78, fbm(xf * 0.02 - t * 0.025, 5.0 + t * 0.02, 3, 18)) * rays2;
-            self.col[x] = [b1, h1.max(1.0), i1, b2, h2.max(1.0), i2];
+            let (k, f) = (x / Self::STEP, (x % Self::STEP) as f32 / Self::STEP as f32);
+            let (a, b) = (self.coarse[k], self.coarse[k + 1]);
+            let m = |i: usize| a[i] + (b[i] - a[i]) * f;
+            let r1 = 0.2 + 0.8 * smooth(0.25, 0.75, noise2(xf * 0.5 + t * 0.1, t * 0.06, 9));
+            let r2 = 0.2 + 0.8 * smooth(0.25, 0.75, noise2(xf * 0.6 - t * 0.08, t * 0.05 + 3.0, 17));
+            let i1 = (1.5 * m(2) * r1).min(1.0);
+            let i2 = (1.1 * m(5) * r2).min(1.0);
+            // jaśniejsze promienie sięgają wyżej – postrzępiona górna granica
+            self.cols[x] = [m(0), (m(1) * (0.45 + 0.75 * r1)).max(1.0), i1, m(3), (m(4) * (0.45 + 0.75 * r2)).max(1.0), i2];
         }
         for x in 0..w {
-            let [b1, h1, i1, b2, h2, i2] = self.col[x];
-            let top = (b1 - h1).min(b2 - h2).floor().max(0.0) as usize;
+            let [b1, h1, i1, b2, h2, i2] = self.cols[x];
             let bottom = (self.ridge[x] as usize).min(h);
-            if i1 < 0.02 && i2 < 0.02 {
-                for y in top..bottom {
-                    let idx = y * w + x;
-                    g.cells[idx] = self.sky.cur[idx];
-                }
-                continue;
-            }
-            for y in top..bottom {
+            // liczymy tylko pas, w którym wstęgi mogą świecić
+            let top = ((b1 - h1).min(b2 - h2).floor().max(0.0) as usize).min(bottom);
+            let end = ((b1.max(b2) + 2.0).max(0.0) as usize).clamp(top, bottom);
+            for y in top..end {
                 let yf = y as f32 + 0.5;
                 let hh1 = (b1 - yf) / h1;
                 let hh2 = (b2 - yf) / h2;
-                let v1 = i1 * Self::profile(hh1, 1.2 / h1);
-                let v2 = i2 * Self::profile(hh2, 1.2 / h2);
+                let v1 = i1 * self.profile(hh1, 1.2 / h1);
+                let v2 = i2 * self.profile(hh2, 1.2 / h2);
                 let (v, hh) = if v1 >= v2 { (v1, hh1) } else { (v2, hh2) };
-                let l = (v.clamp(0.0, 1.0) * (AU_LV - 1) as f32).round() as usize;
+                let l = self.lvl[(v.clamp(0.0, 1.0) * 255.0) as usize] as usize;
                 let idx = y * w + x;
                 g.cells[idx] = if l == 0 {
                     self.sky.cur[idx]
@@ -1347,18 +1628,31 @@ impl Effect for Aurora {
                     Cell::new(AU_RAMP[l], fg, self.bgt[y * AU_LV + l])
                 };
             }
-            // komórki powyżej obszaru wstęg mogły zostać z poprzedniej klatki
-            let prev_top = top.saturating_sub(4);
-            for y in prev_top..top {
+            // komórki poza pasem mogły zostać z poprzedniej klatki
+            for y in (self.tops[x] as usize)..top {
                 let idx = y * w + x;
                 g.cells[idx] = self.sky.cur[idx];
             }
+            for y in end..(self.ends[x] as usize).min(bottom) {
+                let idx = y * w + x;
+                g.cells[idx] = self.sky.cur[idx];
+            }
+            self.tops[x] = top as u16;
+            self.ends[x] = end as u16;
         }
+    }
+
+    fn colors(&self) -> &'static [ColorSlot] {
+        &AURORA_SLOTS
+    }
+
+    fn set_colors(&mut self, colors: &[u32]) {
+        apply_colors(&mut self.col, &AURORA_SLOTS, colors);
     }
 }
 
 pub fn aurora() -> Box<dyn Effect> {
-    Box::new(Aurora::default())
+    Box::new(Aurora { col: slot_defaults(&AURORA_SLOTS), ..Default::default() })
 }
 
 // ===========================================================================
@@ -1371,20 +1665,29 @@ const P_SL: usize = 10; // poziomy oświetlenia
 const P_ATM: usize = 4; // poziomy poświaty atmosfery
 const P_CL: usize = 4; // poziomy chmur
 const P_CLASSES: usize = 11;
-const P_RAMP: [char; 10] = [' ', '.', ':', '-', '=', '+', '*', '#', '%', '@'];
-// klasy powierzchni: kolor, albedo
-const P_SURF: [(u32, f32); P_CLASSES] = [
-    (0x0e2a5c, 0.30), // 0 głęboki ocean
-    (0x173f82, 0.36), // 1 ocean
-    (0x2a68a8, 0.45), // 2 płycizna
-    (0x9aa868, 0.62), // 3 nizina/plaża
-    (0x3f8a3c, 0.55), // 4 trawa
-    (0x2a6430, 0.48), // 5 las
-    (0xc4a464, 0.72), // 6 pustynia
-    (0x7a6a48, 0.58), // 7 wyżyny
-    (0x8a7c6e, 0.66), // 8 góry
-    (0xe8f0f8, 0.95), // 9 lód i śnieg
-    (0x4a8a40, 0.55), // 10 ląd z miastami (nocą światła)
+const P_RAMP: [char; 10] = [' ', '.', '·', ':', ';', '+', '*', '%', '#', '@'];
+/// Klasy powierzchni: kolor domyślny, albedo, slot koloru (1 ocean, 2 ląd, 3 lód).
+const P_SURF: [(u32, f32, usize); P_CLASSES] = [
+    (0x123a7a, 0.34, 1), // 0 głęboki ocean
+    (0x1a4f9c, 0.40, 1), // 1 ocean
+    (0x2f78c0, 0.48, 1), // 2 płycizna
+    (0xa8b070, 0.62, 2), // 3 nizina/plaża
+    (0x4c9a44, 0.56, 2), // 4 trawa
+    (0x2f7436, 0.50, 2), // 5 las
+    (0xd0aa68, 0.72, 2), // 6 pustynia
+    (0x8a7650, 0.6, 2),  // 7 wyżyny
+    (0x9a8c7c, 0.66, 2), // 8 góry
+    (0xecf2fa, 0.92, 3), // 9 lód i śnieg
+    (0x56984a, 0.56, 2), // 10 ląd z miastami (nocą światła)
+];
+
+static PLANET_SLOTS: [ColorSlot; 6] = [
+    ColorSlot { id: "bg", name: "Tło", default: 0x010106 },
+    ColorSlot { id: "ocean", name: "Oceany", default: 0x1a4f9c },
+    ColorSlot { id: "land", name: "Lądy", default: 0x4c9a44 },
+    ColorSlot { id: "ice", name: "Lód i chmury", default: 0xecf2fa },
+    ColorSlot { id: "atmosphere", name: "Atmosfera", default: 0x6aa8ff },
+    ColorSlot { id: "stars", name: "Gwiazdy", default: 0xffffff },
 ];
 
 #[derive(Clone, Copy)]
@@ -1397,6 +1700,7 @@ struct PCell {
 
 #[derive(Default)]
 struct Planet {
+    col: [u32; 6],
     sky: Sky,
     cells: Vec<PCell>,
     surf: Vec<u8>,
@@ -1460,23 +1764,28 @@ impl Planet {
         }
     }
 
+    /// Tablica wyglądu: klasa × oświetlenie × atmosfera × chmury → komórka.
     fn build_lut(&mut self) {
+        let d = slot_defaults(&PLANET_SLOTS);
+        let cloud = tint(0xeef2f8, d[3], self.col[3]);
+        let atmo = self.col[4];
+        let lights = tint(0xb08a40, d[2], self.col[2]);
         self.lut.clear();
-        for cls in 0..P_CLASSES {
-            let (base, alb) = P_SURF[cls];
+        for (cls, &(def, alb, slot)) in P_SURF.iter().enumerate() {
+            let base = tint(def, d[slot], self.col[slot]);
             for sl in 0..P_SL {
                 let l = sl as f32 / (P_SL - 1) as f32;
                 for atm in 0..P_ATM {
                     let a = atm as f32 / (P_ATM - 1) as f32;
                     for cl in 0..P_CL {
                         let c = cl as f32 / (P_CL - 1) as f32;
-                        let surf = color::lerp(base, 0xeef2f8, c * 0.85);
+                        let surf = color::lerp(base, cloud, c * 0.85);
                         let albedo = alb + (0.95 - alb) * c * 0.85;
                         let lit = color::scale(surf, 0.06 + 0.94 * l);
-                        let fg = color::lerp(lit, color::scale(0x6aa8ff, 0.3 + 0.7 * l), a * 0.45);
+                        let fg = color::lerp(lit, color::scale(atmo, 0.3 + 0.7 * l), a * 0.45);
                         let cell = if sl == 0 {
                             if cls == 10 && cl < 2 {
-                                Cell::new('·', 0xb08a40, 0x000000)
+                                Cell::new('·', lights, 0x000000)
                             } else {
                                 Cell::new(' ', 0x000000, 0x000000)
                             }
@@ -1494,18 +1803,21 @@ impl Planet {
 
 impl Effect for Planet {
     fn init(&mut self, g: &mut Grid, cx: &mut Ctx) {
+        let [bgcol, _, _, _, atmo, stars] = self.col;
+        let d = slot_defaults(&PLANET_SLOTS);
         let (w, h) = (g.cols, g.rows);
-        self.sky.reset(g, 0x010106, 0x020208);
+        self.sky.reset(g, bgcol, tint(0x020208, d[0], bgcol));
         if self.surf.len() != PW * PH {
             self.build_textures();
-            self.build_lut();
         }
+        self.build_lut();
+        let (halo_bg, halo_fg) = (tint(0x10285a, d[4], atmo), tint(0x5a8ae0, d[4], atmo));
         let pcx = w as f32 * 0.56;
         let pcy = h as f32 * 0.5;
         let rad = (h as f32 * ASPECT * 0.42).min(w as f32 * 0.3).max(1.5);
         let halo = (rad * 0.06).max(1.5);
         // światło z lewej, z góry, lekko od widza
-        let (lx, ly, lz) = (-0.66f32, -0.36f32, 0.66f32);
+        let (lx, ly, lz) = (-0.58f32, -0.3f32, 0.76f32);
         let ln = (lx * lx + ly * ly + lz * lz).sqrt();
         let (lx, ly, lz) = (lx / ln, ly / ln, lz / ln);
         let tilt = 0.4f32; // nachylenie osi obrotu
@@ -1533,23 +1845,23 @@ impl Effect for Planet {
                     let la = (((0.5 - lat / PI) * PH as f32) as usize).min(PH - 1);
                     self.cells.push(PCell { idx: i as u32, lon: lo as u16, lat: la as u16, sh: (sl * P_ATM + atm.min(P_ATM - 1)) as u8 });
                 } else {
-                    let d = r2.sqrt() * rad;
-                    if d < rad + halo {
+                    let dist = r2.sqrt() * rad;
+                    if dist < rad + halo {
                         // poświata atmosfery wokół brzegu (od strony światła)
                         free[i] = false;
                         let lit = ((dx * lx + dy * ly) / r2.sqrt() + 0.35).clamp(0.0, 1.0);
-                        let v = quant((1.0 - (d - rad) / halo).powi(2) * lit, 6);
+                        let v = quant((1.0 - (dist - rad) / halo).powi(2) * lit, 6);
                         let b0 = self.sky.bg[i].bg;
-                        let bg = color::lerp(b0, 0x10285a, v * 0.8);
+                        let bgc = color::lerp(b0, halo_bg, v * 0.8);
                         let ch = if v > 0.5 { '·' } else { ' ' };
-                        self.sky.bg[i] = Cell::new(ch, color::lerp(bg, 0x5a8ae0, v), bg);
-                    } else if d < rad + halo * 3.0 {
+                        self.sky.bg[i] = Cell::new(ch, color::lerp(bgc, halo_fg, v), bgc);
+                    } else if dist < rad + halo * 3.0 {
                         free[i] = false;
                     }
                 }
             }
         }
-        self.sky.scatter(&mut cx.rng, w * h / 40 + 4, 0.8, |x, y| free[y * w + x]);
+        self.sky.scatter(&mut cx.rng, w * h / 40 + 4, 0.8, stars, |x, y| free[y * w + x]);
         self.last = (usize::MAX, usize::MAX);
         self.sky.draw(g, cx.t);
     }
@@ -1560,7 +1872,7 @@ impl Effect for Planet {
         let shift = (rot as usize) % PW;
         let cshift = ((rot * 1.18) as usize) % PW;
         if (shift, cshift) == self.last {
-            return;
+            return; // obrót o mniej niż jeden słupek tekstury – bez zmian
         }
         self.last = (shift, cshift);
         let stride = P_SL * P_ATM * P_CL;
@@ -1573,8 +1885,16 @@ impl Effect for Planet {
             g.cells[c.idx as usize] = self.lut[s * stride + c.sh as usize * P_CL + cl];
         }
     }
+
+    fn colors(&self) -> &'static [ColorSlot] {
+        &PLANET_SLOTS
+    }
+
+    fn set_colors(&mut self, colors: &[u32]) {
+        apply_colors(&mut self.col, &PLANET_SLOTS, colors);
+    }
 }
 
 pub fn planet() -> Box<dyn Effect> {
-    Box::new(Planet::default())
+    Box::new(Planet { col: slot_defaults(&PLANET_SLOTS), ..Default::default() })
 }
