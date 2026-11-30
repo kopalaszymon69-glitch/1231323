@@ -163,7 +163,7 @@ pub fn open(m: Model, on: fn(Cmd)) {
         let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
         let _ = GetMonitorInfoW(hm, &mut mi);
         let style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
-        let (cw, ch) = (s(660), s(470));
+        let (cw, ch) = (s(660), s(500));
         let mut r = RECT { left: 0, top: 0, right: cw, bottom: ch };
         let _ = AdjustWindowRectEx(&mut r, style, false, WINDOW_EX_STYLE(0));
         let (ww, wh) = (r.right - r.left, r.bottom - r.top);
@@ -208,8 +208,11 @@ pub fn open(m: Model, on: fn(Cmd)) {
             };
         }
         macro_rules! check {
-            ($x:expr, $y:expr, $t:expr, $on:expr, $act:expr) => {{
-                let (id, h) = ctl(w!("BUTTON"), $t, WINDOW_STYLE(BS_AUTOCHECKBOX as u32) | WS_TABSTOP, $x, $y, wcol, s(22), normal);
+            ($x:expr, $y:expr, $t:expr, $on:expr, $act:expr) => {
+                check!($x, $y, wcol, $t, $on, $act)
+            };
+            ($x:expr, $y:expr, $w:expr, $t:expr, $on:expr, $act:expr) => {{
+                let (id, h) = ctl(w!("BUTTON"), $t, WINDOW_STYLE(BS_AUTOCHECKBOX as u32) | WS_TABSTOP, $x, $y, $w, s(22), normal);
                 SendMessageW(h, BM_SETCHECK, Some(WPARAM(if $on { 1 } else { 0 })), None);
                 acts.push((id, $act, h));
             }};
@@ -279,12 +282,16 @@ pub fn open(m: Model, on: fn(Cmd)) {
         let mut y = s(16);
         title!(x, y, "OVERLAYS");
         y += s(24);
-        check!(x, y, "Clock", c.hud_clock, Act::Cmd(Cmd::HudToggle(0)));
-        check!(x + s(150), y, "Seconds", c.hud_seconds, Act::Cmd(Cmd::HudToggle(1)));
+        check!(x, y, s(140), "Clock", c.hud_clock, Act::Cmd(Cmd::HudToggle(0)));
+        check!(x + s(150), y, wcol - s(150), "Seconds", c.hud_seconds, Act::Cmd(Cmd::HudToggle(1)));
         y += rowh;
-        check!(x, y, "Date", c.hud_date, Act::Cmd(Cmd::HudToggle(2)));
-        check!(x + s(150), y, "CPU && RAM usage", c.hud_system, Act::Cmd(Cmd::HudToggle(3)));
-        y += rowh + s(4);
+        check!(x, y, s(140), "Date", c.hud_date, Act::Cmd(Cmd::HudToggle(2)));
+        check!(x + s(150), y, wcol - s(150), "CPU && RAM usage", c.hud_system, Act::Cmd(Cmd::HudToggle(3)));
+        y += rowh;
+        check!(x, y, s(85), "Weather", c.hud_weather, Act::Cmd(Cmd::HudToggle(6)));
+        check!(x + s(90), y, s(55), "°F", c.weather_fahrenheit, Act::Cmd(Cmd::HudToggle(7)));
+        button!(x + s(150), y - s(3), wcol - s(150), if c.weather_city.trim().is_empty() { "Set city…" } else { "Change city…" }, Act::Cmd(Cmd::WeatherCity));
+        y += rowh + s(6);
         let ssel = crate::hud::SIZES.iter().position(|v| v.0 == c.hud_size).unwrap_or(1);
         combo!(x, y, "Clock size", crate::hud::SIZES.iter().map(|v| v.1.to_string()), ssel, Act::HudSize);
         y += s(32);

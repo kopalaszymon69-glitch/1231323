@@ -242,6 +242,8 @@ pub struct Animator {
     hud_data: HudData,
     stats: SysStats,
     hud_t: Instant,
+    /// Ostatni wiersz pogody.
+    weather: String,
 }
 
 /// Odczyt zegara, daty i użycia CPU/RAM dla nakładki.
@@ -287,6 +289,7 @@ impl SysStats {
                 cpu: self.cpu,
                 ram_used_gb: (ms.ullTotalPhys.saturating_sub(ms.ullAvailPhys)) as f32 / gb,
                 ram_total_gb: ms.ullTotalPhys as f32 / gb,
+                weather: String::new(),
             }
         }
     }
@@ -395,7 +398,7 @@ impl Animator {
                 let _ = InvalidateRect(Some(s.hwnd), None, false);
             }
         }
-        Ok((Animator { host, surfaces, last: Instant::now(), hud: hud_cfg, hud_data, stats, hud_t: Instant::now() }, warnings))
+        Ok((Animator { host, surfaces, last: Instant::now(), hud: hud_cfg, hud_data, stats, hud_t: Instant::now(), weather: String::new() }, warnings))
     }
 
     /// Czy któraś powierzchnia potrzebuje kolejnych klatek.
@@ -409,9 +412,17 @@ impl Animator {
     }
 
     /// Nowe ustawienia nakładki.
+    /// Nowy wiersz pogody.
+    pub fn set_weather(&mut self, line: String) {
+        self.weather = line;
+        let hud = self.hud.clone();
+        self.set_hud(hud);
+    }
+
     pub fn set_hud(&mut self, hud: HudConfig) {
         self.hud = hud;
         self.hud_data = self.stats.read();
+        self.hud_data.weather = self.weather.clone();
         for s in self.surfaces.iter_mut().filter(|s| s.has_hud) {
             s.compose(Some((&self.hud, &self.hud_data)));
             unsafe {
@@ -437,6 +448,7 @@ impl Animator {
         let hud_on = self.hud.enabled();
         if hud_on && now.duration_since(self.hud_t).as_millis() >= 500 {
             self.hud_data = self.stats.read();
+            self.hud_data.weather = self.weather.clone();
             self.hud_t = now;
         }
         for s in self.surfaces.iter_mut() {

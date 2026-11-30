@@ -40,12 +40,14 @@ pub const COPY_EXIT: usize = 3;
 const WM_RUN_QUEUE: u32 = WM_APP + 2;
 const WM_CHECK_PAUSE: u32 = WM_APP + 3;
 const WM_REPAINT: u32 = WM_APP + 4;
+const WM_WEATHER: u32 = WM_APP + 5;
 
 const TIMER_TRAY_RETRY: usize = 1;
 const TIMER_REAPPLY: usize = 2;
 const TIMER_CHECK_WP: usize = 3;
 const TIMER_PAUSE_CHECK: usize = 4;
 const TIMER_PAUSE_POLL: usize = 5;
+const TIMER_WEATHER: usize = 6;
 
 static TASKBAR_CREATED: AtomicU32 = AtomicU32::new(0);
 static MAIN_HWND: AtomicIsize = AtomicIsize::new(0);
@@ -73,6 +75,8 @@ pub struct App {
     timer_fps: u32,
     flags: pause::Flags,
     hook: Option<HWINEVENTHOOK>,
+    /// Ostatni wiersz pogody (dla nakładki).
+    weather: String,
 }
 
 thread_local! {
@@ -236,6 +240,16 @@ impl App {
                 self.refresh_widget(true);
             }
             Cmd::ShowMenu => {}
+            Cmd::WeatherCity => input::ask("Glyphwall – weather", "Your city (e.g. Warsaw, London, New York):", &self.cfg.weather_city, on_city),
+            Cmd::SetWeatherCity(c) => {
+                self.cfg.weather_city = c.lines().next().unwrap_or("").trim().chars().take(60).collect();
+                if !self.cfg.weather_city.is_empty() {
+                    self.cfg.hud_weather = true;
+                }
+                self.weather.clear();
+                self.hud_changed();
+                self.refresh_weather();
+            }
             Cmd::OpenSettings => {
                 let mut walls: Vec<(Cmd, String, bool)> = vec![(
                     Cmd::Builtin(0),
@@ -265,9 +279,18 @@ impl App {
                     2 => c.hud_date = !c.hud_date,
                     3 => c.hud_system = !c.hud_system,
                     4 => c.hud_panel = !c.hud_panel,
-                    _ => c.hud_invert = !c.hud_invert,
+                    5 => c.hud_invert = !c.hud_invert,
+                    6 => c.hud_weather = !c.hud_weather,
+                    _ => c.weather_fahrenheit = !c.weather_fahrenheit,
+                }
+                if i == 6 && self.cfg.hud_weather && self.cfg.weather_city.trim().is_empty() {
+                    // Pierwsze włączenie pogody – zapytaj o miasto.
+                    input::ask("Glyphwall – weather", "Your city (e.g. Warsaw, London, New York):", "", on_city);
                 }
                 self.hud_changed();
+                if i == 6 || i == 7 {
+                    self.refresh_weather();
+                }
             }
             Cmd::HudSize(i) => {
                 self.cfg.hud_size = crate::hud::SIZES[i].0.into();
@@ -475,6 +498,46 @@ impl App {
         colors::open(&title, key, entries, on_color);
     }
 
+    /// Pobierz pogodę teraz (w tle) i ustaw kolejne odświeżenie za 30 min.
+    fn refresh_weather(&mut self) {
+        unsafe {
+            let _ = KillTimer(Some(self.hwnd), TIMER_WEATHER);
+        }
+        if !self.cfg.hud_weather || self.cfg.weather_city.trim().is_empty() || self.animator.is_none() {
+            return;
+        }
+        super::weather::spawn(self.cfg.weather_city.clone(), self.hwnd, WM_WEATHER);
+        unsafe {
+            SetTimer(Some(self.hwnd), TIMER_WEATHER, 30 * 60 * 1000, None);
+        }
+    }
+
+    fn on_weather(&mut self, r: Result<super::weather::Weather, String>) {
+        match r {
+            Ok(w) => {
+                self.weather = crate::hud::weather_line(w.temp_c, w.code, &w.place, self.cfg.weather_fahrenheit);
+                log(&format!("Pogoda: {}", self.weather));
+            }
+            Err(e) => {
+                log(&format!("Pogoda: błąd {e}"));
+                if e.contains("not found") {
+                    self.balloon("Weather", &format!("{e}. Set your city in Settings → Overlays."), true);
+                }
+                if self.weather.is_empty() {
+                    self.weather = "WEATHER UNAVAILABLE".into();
+                }
+                // Ponów za 10 minut.
+                unsafe {
+                    SetTimer(Some(self.hwnd), TIMER_WEATHER, 10 * 60 * 1000, None);
+                }
+            }
+        }
+        let line = self.weather.clone();
+        if let Some(a) = self.animator.as_mut() {
+            a.set_weather(line);
+        }
+    }
+
     /// Zmieniły się ustawienia nakładki.
     fn hud_changed(&mut self) {
         self.save_cfg();
@@ -537,6 +600,14 @@ impl App {
         self.monitors = mons.clone();
         let (a, warnings) = Animator::start(anim::targets(&mons, &self.cfg), &self.cfg)?;
         self.animator = Some(a);
+        if !self.weather.is_empty() {
+            let line = self.weather.clone();
+            if let Some(a) = self.animator.as_mut() {
+                a.set_weather(line);
+            }
+        } else {
+            self.refresh_weather();
+        }
         unsafe {
             if self.hook.is_none() {
                 let h = SetWinEventHook(0x0003, 0x0017, None, Some(win_event), 0, 0, 0x0000 | 0x0002);
@@ -723,6 +794,7 @@ impl App {
         match id {
             TIMER_TRAY_RETRY => self.add_tray(),
             TIMER_PAUSE_CHECK => self.check_pause(),
+            TIMER_WEATHER => self.refresh_weather(),
             TIMER_REAPPLY => {
                 self.monitors.clear();
                 if self.static_active || self.animator.is_some() {
@@ -855,6 +927,11 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         WM_CHECK_PAUSE => {
             // Zmiana okna na pierwszym planie itp. – sprawdź za chwilę.
             SetTimer(Some(hwnd), TIMER_PAUSE_CHECK, 300, None);
+            LRESULT(0)
+        }
+        WM_WEATHER => {
+            let r = *Box::from_raw(lp.0 as *mut Result<super::weather::Weather, String>);
+            with_app(|a| a.on_weather(r));
             LRESULT(0)
         }
         WM_REPAINT => {
@@ -1029,6 +1106,7 @@ pub fn run(paths: Paths, file_arg: Option<String>) {
             timer_fps: 0,
             flags: pause::Flags { battery: pause::on_battery(), ..Default::default() },
             hook: None,
+            weather: String::new(),
         };
         APP.with(|a| *a.borrow_mut() = Some(app));
         with_app(|a| {
@@ -1084,6 +1162,11 @@ fn on_widget(b: Btn) {
         Btn::Menu => Cmd::ShowMenu,
     };
     defer(main_hwnd(), cmd);
+}
+
+/// Miasto wpisane w okienku pogody.
+fn on_city(t: String) {
+    defer(main_hwnd(), Cmd::SetWeatherCity(t));
 }
 
 /// Zmiana w oknie ustawień.

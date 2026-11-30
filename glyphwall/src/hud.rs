@@ -42,6 +42,7 @@ pub struct HudConfig {
     pub color: u32,
     /// Przyciemnij tapetę pod nakładką (czytelność).
     pub panel: bool,
+    pub weather: bool,
     /// Tryb "Invert/Difference": znaki nakładki w kolorze |kolor − to, co pod spodem|,
     /// czyli jasne na ciemnym i ciemne na jasnym – czytelne na każdej tapecie.
     pub invert: bool,
@@ -49,7 +50,7 @@ pub struct HudConfig {
 
 impl HudConfig {
     pub fn enabled(&self) -> bool {
-        self.clock || self.date || self.system || !self.text.trim().is_empty()
+        self.clock || self.date || self.system || self.weather || !self.text.trim().is_empty()
     }
 }
 
@@ -69,6 +70,8 @@ pub struct HudData {
     pub cpu: f32,
     pub ram_used_gb: f32,
     pub ram_total_gb: f32,
+    /// Gotowy wiersz pogody (pusty = brak danych).
+    pub weather: String,
 }
 
 const DAYS: [&str; 7] = ["SUNDAY", "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY"];
@@ -145,6 +148,29 @@ fn big_text(text: &str, scale: usize, color: u32) -> Vec<Line> {
         .collect()
 }
 
+/// Wiersz pogody, np. "☂ 4°C · LIGHT RAIN · WARSAW" (kody pogody WMO).
+pub fn weather_line(temp_c: f32, code: u32, place: &str, fahrenheit: bool) -> String {
+    let (icon, text) = match code {
+        0 => ("☀", "CLEAR"),
+        1 => ("☀", "MAINLY CLEAR"),
+        2 => ("☁", "PARTLY CLOUDY"),
+        3 => ("☁", "OVERCAST"),
+        45 | 48 => ("≡", "FOG"),
+        51..=57 => ("☂", "DRIZZLE"),
+        61 | 80 => ("☂", "LIGHT RAIN"),
+        63 | 81 => ("☂", "RAIN"),
+        65 | 82 => ("☂", "HEAVY RAIN"),
+        66 | 67 => ("☂", "FREEZING RAIN"),
+        71 | 85 => ("❄", "LIGHT SNOW"),
+        73 | 75 | 86 => ("❄", "SNOW"),
+        77 => ("❄", "SNOW GRAINS"),
+        95..=99 => ("ϟ", "THUNDERSTORM"),
+        _ => ("·", "—"),
+    };
+    let t = if fahrenheit { format!("{:.0}°F", temp_c * 9.0 / 5.0 + 32.0) } else { format!("{temp_c:.0}°C") };
+    format!("{icon} {t} · {text} · {}", place.to_uppercase())
+}
+
 /// Tryb mieszania "Difference": |a − b| dla każdego kanału.
 fn difference(a: u32, b: u32) -> u32 {
     let d = |s: u32| ((a >> s) & 0xFF).abs_diff((b >> s) & 0xFF) << s;
@@ -188,6 +214,17 @@ pub fn stamp(g: &mut Grid, cfg: &HudConfig, d: &HudData) -> Option<(i32, i32, i3
         let day = DAYS[(d.weekday % 7) as usize];
         let month = MONTHS[(d.month.clamp(1, 12) - 1) as usize];
         lines.push(text_line(&format!("{day} · {} {month} {}", d.day, d.year), dim));
+    }
+    if cfg.weather {
+        let w = if d.weather.is_empty() { "WEATHER · LOADING…".to_string() } else { d.weather.clone() };
+        if cfg.date && !lines.is_empty() {
+            lines.push(text_line(&w, dim));
+        } else {
+            if !lines.is_empty() {
+                lines.push(text_line("", dim));
+            }
+            lines.push(text_line(&w, dim));
+        }
     }
     if cfg.system {
         if !lines.is_empty() {
@@ -284,12 +321,13 @@ mod tests {
             color: 0xFFFFFF,
             panel: true,
             invert: false,
+            weather: true,
         }
     }
 
     #[test]
     fn stamps_on_all_sizes_and_positions() {
-        let d = HudData { h: 21, m: 37, s: 5, weekday: 1, day: 30, month: 11, year: 2026, cpu: 0.23, ram_used_gb: 9.8, ram_total_gb: 16.0 };
+        let d = HudData { h: 21, m: 37, s: 5, weekday: 1, day: 30, month: 11, year: 2026, cpu: 0.23, ram_used_gb: 9.8, ram_total_gb: 16.0, weather: weather_line(4.2, 61, "Warsaw", false) };
         for &(c, r) in &[(1usize, 1usize), (8, 4), (80, 24), (240, 65)] {
             for (id, _) in POSITIONS {
                 let mut g = Grid::new(c, r, Cell::new(' ', 0x808080, 0x101010));
@@ -304,6 +342,7 @@ mod tests {
         let text: String = g.cells.iter().map(|c| c.ch).collect();
         assert!(text.contains("MONDAY · 30 NOVEMBER 2026"));
         assert!(text.contains("hello"));
+        assert!(text.contains("4°C · LIGHT RAIN · WARSAW"));
     }
 
     #[test]

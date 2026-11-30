@@ -126,6 +126,9 @@ pub enum Cmd {
     HudColor,
     /// Okno ustawień.
     OpenSettings,
+    /// Okno do wpisania miasta dla pogody.
+    WeatherCity,
+    SetWeatherCity(String),
     Autostart(bool),
     /// Plik przekazany z drugiej kopii programu albo okna wyboru pliku.
     OpenFile(String),
@@ -195,6 +198,7 @@ const ID_HUD_POS: u32 = 1330;
 const ID_HUD_TEXT: u32 = 1340;
 const ID_HUD_COLOR: u32 = 1341;
 const ID_SETTINGS: u32 = 1350;
+const ID_WEATHER_CITY: u32 = 1351;
 const ID_EXIT: u32 = 999;
 const ID_EFFECT: u32 = 1000;
 const ID_OVERLAY: u32 = 1100;
@@ -314,6 +318,10 @@ fn build(m: &MenuModel) -> Menu {
     hud.sub("Clock size", hs);
     hud.item(ID_HUD + 2, "Date", c.hud_date, true);
     hud.item(ID_HUD + 3, "CPU && RAM usage", c.hud_system, true);
+    hud.item(ID_HUD + 6, "Weather", c.hud_weather, true);
+    let city = if c.weather_city.trim().is_empty() { "Weather city…".to_string() } else { format!("Weather city: {}…", c.weather_city.trim()) };
+    hud.item(ID_WEATHER_CITY, &city, false, true);
+    hud.item(ID_HUD + 7, "Fahrenheit (°F)", c.weather_fahrenheit, c.hud_weather);
     let label = if c.hud_text.trim().is_empty() { "Custom text…".to_string() } else { format!("Custom text: {}…", c.hud_text.lines().next().unwrap_or("").chars().take(24).collect::<String>()) };
     hud.item(ID_HUD_TEXT, &label, !c.hud_text.trim().is_empty(), true);
     hud.sep();
@@ -429,6 +437,7 @@ fn decode(id: u32) -> Option<Cmd> {
         ID_HUD_TEXT => Cmd::HudText,
         ID_HUD_COLOR => Cmd::HudColor,
         ID_SETTINGS => Cmd::OpenSettings,
+        ID_WEATHER_CITY => Cmd::WeatherCity,
         _ => {
             if let Some(i) = r(ID_RECENT, 10) {
                 Cmd::Recent(i)
@@ -456,7 +465,7 @@ fn decode(id: u32) -> Option<Cmd> {
                 Cmd::Fps(FPS[i])
             } else if let Some(i) = r(ID_AUTO, 4) {
                 Cmd::AutoPause(i)
-            } else if let Some(i) = r(ID_HUD, 6) {
+            } else if let Some(i) = r(ID_HUD, 8) {
                 Cmd::HudToggle(i)
             } else if let Some(i) = r(ID_HUD_SIZE, crate::hud::SIZES.len()) {
                 Cmd::HudSize(i)

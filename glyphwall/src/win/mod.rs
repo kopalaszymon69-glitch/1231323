@@ -12,6 +12,7 @@ mod settings;
 mod tray;
 mod util;
 mod wallpaper;
+mod weather;
 mod widget;
 
 use crate::config::{Config, Paths, Source};

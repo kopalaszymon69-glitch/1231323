@@ -103,6 +103,10 @@ pub struct Config {
     pub hud_panel: bool,
     /// Tryb "Invert (difference)" dla lepszej widoczności.
     pub hud_invert: bool,
+    /// Pogoda w nakładce (Open-Meteo, co 30 min).
+    pub hud_weather: bool,
+    pub weather_city: String,
+    pub weather_fahrenheit: bool,
 }
 
 impl Default for Config {
@@ -145,6 +149,9 @@ impl Default for Config {
             hud_color: "#D9D9D9".into(),
             hud_panel: true,
             hud_invert: false,
+            hud_weather: false,
+            weather_city: String::new(),
+            weather_fahrenheit: false,
         }
     }
 }
@@ -193,6 +200,7 @@ impl Config {
             color: color::parse_hex(&self.hud_color).unwrap_or(0xD9D9D9),
             panel: self.hud_panel,
             invert: self.hud_invert,
+            weather: self.hud_weather && !self.weather_city.trim().is_empty(),
         }
     }
 
