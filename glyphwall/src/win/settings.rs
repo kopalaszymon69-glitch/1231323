@@ -163,7 +163,7 @@ pub fn open(m: Model, on: fn(Cmd)) {
         let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
         let _ = GetMonitorInfoW(hm, &mut mi);
         let style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
-        let (cw, ch) = (s(660), s(500));
+        let (cw, ch) = (s(660), s(530));
         let mut r = RECT { left: 0, top: 0, right: cw, bottom: ch };
         let _ = AdjustWindowRectEx(&mut r, style, false, WINDOW_EX_STYLE(0));
         let (ww, wh) = (r.right - r.left, r.bottom - r.top);
@@ -312,6 +312,8 @@ pub fn open(m: Model, on: fn(Cmd)) {
         check!(x, y, "Show buttons on the desktop", c.show_buttons, Act::Cmd(Cmd::ToggleButtons));
         y += rowh + s(8);
         button!(x, y, s(146), "Open settings file", Act::Cmd(Cmd::OpenConfig));
+        button!(x + s(152), y, wcol - s(152), "Open log file", Act::Cmd(Cmd::OpenLog));
+        y += s(34);
         button!(x + s(152), y, wcol - s(152), "Close", Act::Close);
 
         let walls = m.walls.iter().map(|w| w.0.clone()).collect();

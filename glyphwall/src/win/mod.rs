@@ -94,7 +94,7 @@ pub fn run() {
         log("Przejęcie od poprzedniej wersji programu");
         _mutex = unsafe { CreateMutexW(None, true, w!("Local\\Glyphwall.SingleInstance")) };
     }
-    log(&format!("Start, wersja {}", env!("CARGO_PKG_VERSION")));
+    log(&format!("Start, wersja {}, {}", env!("CARGO_PKG_VERSION"), util::os_version()));
     app::run(paths, file_arg);
     log("Koniec");
 }

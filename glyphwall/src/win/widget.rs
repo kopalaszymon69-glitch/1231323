@@ -30,17 +30,26 @@ pub enum Btn {
 /// Gdzie postawić przyciski: pod nakładką (zegar) albo w rogu ekranu.
 #[derive(Clone, Copy)]
 pub enum Anchor {
-    /// Prostokąt nakładki na ekranie i wyrównanie: -1 lewo, 0 środek, 1 prawo.
-    Under(RECT, i32),
+    /// Prostokąt panelu nakładki na ekranie (przyciski idą pod nim, tej samej szerokości).
+    Under(RECT),
     Corner,
 }
 
-const BG: u32 = 0x0E0E0E;
-const BORDER: u32 = 0x1E1E1E;
-const HOVER: u32 = 0x242424;
-const ICON: u32 = 0x9A9A9A;
-const ICON_HOT: u32 = 0xE6E6E6;
-const LABEL: u32 = 0x7A7A7A;
+/// Wygląd przycisków – taki sam jak nakładki (czcionka, rozmiar, kolor).
+#[derive(Clone)]
+pub struct Style {
+    pub font: String,
+    /// Wysokość znaku w pikselach (jak znaki tapety).
+    pub font_px: i32,
+    /// Kolor tekstu nakładki.
+    pub color: u32,
+    /// Przyciemnione tło jak pod nakładką (inaczej przezroczyste).
+    pub panel: bool,
+}
+
+/// Przezroczystość tła (0–255) – podobnie jak przyciemnienie pod nakładką.
+const BG_ALPHA: u8 = 150;
+const HOVER: u32 = 0x262626;
 
 struct State {
     hwnd: HWND,
@@ -48,7 +57,11 @@ struct State {
     paused: bool,
     hover: Option<Btn>,
     tracking: bool,
-    scale: f32,
+    style: Style,
+    /// Stała szerokość (= szerokość panelu nakładki) albo dopasowana do treści.
+    fixed_w: Option<i32>,
+    /// Rysowanie z kanałem alfa (UpdateLayeredWindow); false = zapasowe.
+    ulw: bool,
     w: i32,
     h: i32,
     /// (przycisk, prostokąt)
@@ -66,45 +79,33 @@ fn s(v: f32, scale: f32) -> i32 {
 }
 
 fn layout(st: &mut State, hdc: HDC) {
-    let sc = st.scale;
-    let pad = s(3.0, sc);
-    let b = s(20.0, sc);
-    let gap = s(1.0, sc);
-    // Szerokość nazwy tapety.
-    let font = label_font(sc);
+    let b = ((st.style.font_px as f32) * 1.7).round() as i32;
+    let font = label_font(&st.style);
     let old = unsafe { SelectObject(hdc, font.into()) };
-    let txt: Vec<u16> = st.name.encode_utf16().collect();
+    let txt: Vec<u16> = st.name.to_uppercase().encode_utf16().collect();
     let mut sz = SIZE::default();
     unsafe {
         let _ = GetTextExtentPoint32W(hdc, &txt, &mut sz);
         SelectObject(hdc, old);
         let _ = DeleteObject(font.into());
     }
-    let lw = sz.cx.clamp(s(56.0, sc), s(140.0, sc)) + s(10.0, sc);
-    let mut x = pad;
-    let y = pad;
-    let mut rects = Vec::new();
-    let mut put = |btn: Btn, x: &mut i32| {
-        rects.push((btn, RECT { left: *x, top: y, right: *x + b, bottom: y + b }));
-        *x += b + gap;
-    };
-    put(Btn::Prev, &mut x);
-    let label = RECT { left: x, top: y, right: x + lw, bottom: y + b };
-    x += lw + gap;
-    put(Btn::Next, &mut x);
-    x += s(3.0, sc);
-    put(Btn::Settings, &mut x);
-    st.w = x - gap + pad;
-    st.h = b + 2 * pad;
-    st.rects = rects;
-    st.label = label;
+    let w = st.fixed_w.unwrap_or(b * 3 + sz.cx + b / 2).max(b * 4);
+    // ◀ nazwa ▶ ⚙ – strzałki przy nazwie, koło zębate przy prawej krawędzi.
+    st.rects = vec![
+        (Btn::Prev, RECT { left: 0, top: 0, right: b, bottom: b }),
+        (Btn::Next, RECT { left: w - 2 * b, top: 0, right: w - b, bottom: b }),
+        (Btn::Settings, RECT { left: w - b, top: 0, right: w, bottom: b }),
+    ];
+    st.label = RECT { left: b, top: 0, right: w - 2 * b, bottom: b };
+    st.w = w;
+    st.h = b;
 }
 
-fn label_font(sc: f32) -> HFONT {
-    let face = wide("Segoe UI");
+fn label_font(style: &Style) -> HFONT {
+    let face = wide(&style.font);
     unsafe {
         CreateFontW(
-            -s(11.0, sc),
+            -style.font_px,
             0,
             0,
             0,
@@ -115,8 +116,9 @@ fn label_font(sc: f32) -> HFONT {
             DEFAULT_CHARSET,
             OUT_TT_PRECIS,
             CLIP_DEFAULT_PRECIS,
-            CLEARTYPE_QUALITY,
-            0,
+            // Bez tła (przezroczyste) – bez wygładzania, żeby nie było ciemnych obwódek.
+            if style.panel { ANTIALIASED_QUALITY } else { NONANTIALIASED_QUALITY },
+            (FIXED_PITCH.0 | FF_MODERN.0) as u32,
             PCWSTR(face.as_ptr()),
         )
     }
@@ -152,23 +154,22 @@ unsafe fn dot(hdc: HDC, cx: i32, cy: i32, r: i32, c: u32) {
     let _ = DeleteObject(pen.into());
 }
 
-fn paint(st: &State, hdc: HDC) {
-    let sc = st.scale;
+/// Rysuje przyciski do 32-bitowej bitmapy w pamięci; tło dostaje
+/// przezroczystość jak panel nakładki, znaki i ikonki są w pełni kryjące.
+fn draw(st: &State, mem: HDC, bits: *mut u32) {
+    let sc = st.style.font_px as f32 / 14.0;
+    let dim = crate::color::scale(st.style.color, 0.62);
     unsafe {
-        // Rysujemy do bufora w pamięci, potem jednym ruchem na ekran.
-        let mem = CreateCompatibleDC(Some(hdc));
-        let bmp = CreateCompatibleBitmap(hdc, st.w, st.h);
-        let ob = SelectObject(mem, bmp.into());
-        fill(mem, &RECT { left: 0, top: 0, right: st.w, bottom: st.h }, BORDER);
-        let inner = RECT { left: 1, top: 1, right: st.w - 1, bottom: st.h - 1 };
-        fill(mem, &inner, BG);
+        let n = (st.w * st.h) as usize;
+        std::slice::from_raw_parts_mut(bits, n).fill(0);
         for (btn, r) in &st.rects {
-            if st.hover == Some(*btn) {
+            let hot = st.hover == Some(*btn);
+            if hot {
                 fill(mem, r, HOVER);
             }
             let (cx, cy) = ((r.left + r.right) / 2, (r.top + r.bottom) / 2);
             let u = s(3.5, sc).max(2);
-            let col = if st.hover == Some(*btn) { ICON_HOT } else { ICON };
+            let col = if hot { st.style.color } else { dim };
             match btn {
                 Btn::Prev => poly(mem, &[POINT { x: cx + u / 2, y: cy - u }, POINT { x: cx + u / 2, y: cy + u }, POINT { x: cx - u, y: cy }], col),
                 Btn::Next => poly(mem, &[POINT { x: cx - u / 2, y: cy - u }, POINT { x: cx - u / 2, y: cy + u }, POINT { x: cx + u, y: cy }], col),
@@ -176,32 +177,78 @@ fn paint(st: &State, hdc: HDC) {
                 Btn::Settings => {
                     // Koło zębate: pierścień z 8 zębami.
                     let rr = s(4.2, sc).max(3);
-                    let back = if st.hover == Some(*btn) { HOVER } else { BG };
                     for k in 0..8 {
                         let a = k as f32 * std::f32::consts::FRAC_PI_4;
-                        let (tx, ty) = (cx + ((rr as f32 + s(1.4, sc) as f32) * a.cos()).round() as i32, cy + ((rr as f32 + s(1.4, sc) as f32) * a.sin()).round() as i32);
-                        dot(mem, tx, ty, s(1.3, sc).max(1), col);
+                        let d = rr as f32 + s(1.4, sc) as f32;
+                        dot(mem, cx + (d * a.cos()).round() as i32, cy + (d * a.sin()).round() as i32, s(1.3, sc).max(1), col);
                     }
                     dot(mem, cx, cy, rr, col);
-                    dot(mem, cx, cy, s(1.8, sc).max(1), back);
+                    dot(mem, cx, cy, s(1.8, sc).max(1), if hot { HOVER } else { 0 });
                 }
             }
         }
-        // Nazwa tapety.
-        let font = label_font(sc);
+        // Nazwa tapety – wielkimi literami, jak data w nakładce.
+        let font = label_font(&st.style);
         let of = SelectObject(mem, font.into());
         SetBkMode(mem, TRANSPARENT);
-        SetTextColor(mem, COLORREF(to_colorref(LABEL)));
-        let mut txt: Vec<u16> = st.name.encode_utf16().collect();
+        SetTextColor(mem, COLORREF(to_colorref(dim)));
+        let mut txt: Vec<u16> = st.name.to_uppercase().encode_utf16().collect();
         let mut lr = st.label;
         DrawTextW(mem, &mut txt, &mut lr, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
         SelectObject(mem, of);
         let _ = DeleteObject(font.into());
-        let _ = BitBlt(hdc, 0, 0, st.w, st.h, Some(mem), 0, 0, SRCCOPY);
-        SelectObject(mem, ob);
-        let _ = DeleteObject(bmp.into());
-        let _ = DeleteDC(mem);
+        let _ = GdiFlush();
+        // Kanał alfa: czarne tło półprzezroczyste (albo całkiem przezroczyste),
+        // wszystko inne kryjące. Kolory muszą być "premultiplied".
+        let bg_a = if st.style.panel { BG_ALPHA as u32 } else { 0 };
+        for p in std::slice::from_raw_parts_mut(bits, n) {
+            let rgb = *p & 0xFFFFFF;
+            *p = if rgb == 0 { bg_a << 24 } else { 0xFF00_0000 | rgb };
+        }
     }
+}
+
+/// Odświeża wygląd przycisków na ekranie. Zwraca false, gdy rysowanie z
+/// kanałem alfa się nie udało.
+fn present(st: &State) -> bool {
+    let mut done = true;
+    unsafe {
+        let sdc = GetDC(None);
+        let mem = CreateCompatibleDC(Some(sdc));
+        let bmi = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: st.w,
+                biHeight: -st.h,
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB.0,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let mut bits: *mut core::ffi::c_void = std::ptr::null_mut();
+        if let Ok(bmp) = CreateDIBSection(Some(mem), &bmi, DIB_RGB_COLORS, &mut bits, None, 0) {
+            let ob = SelectObject(mem, bmp.into());
+            draw(st, mem, bits as *mut u32);
+            let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8 };
+            let size = SIZE { cx: st.w, cy: st.h };
+            let src = POINT { x: 0, y: 0 };
+            let ok = st.ulw && UpdateLayeredWindow(st.hwnd, Some(sdc), None, Some(&size), Some(mem), Some(&src), COLORREF(0), Some(&blend), ULW_ALPHA).is_ok();
+            if !ok {
+                done = !st.ulw;
+                // Zapas: zwykłe rysowanie z jednolitą przezroczystością.
+                let wdc = GetDC(Some(st.hwnd));
+                let _ = BitBlt(wdc, 0, 0, st.w, st.h, Some(mem), 0, 0, SRCCOPY);
+                ReleaseDC(Some(st.hwnd), wdc);
+            }
+            SelectObject(mem, ob);
+            let _ = DeleteObject(bmp.into());
+        }
+        let _ = DeleteDC(mem);
+        ReleaseDC(None, sdc);
+    }
+    done
 }
 
 fn hit(st: &State, x: i32, y: i32) -> Option<Btn> {
@@ -215,12 +262,15 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
         WM_PAINT => {
             let mut ps = PAINTSTRUCT::default();
             let hdc = BeginPaint(hwnd, &mut ps);
+            let _ = hdc;
+            let _ = EndPaint(hwnd, &ps);
             ST.with(|s| {
                 if let Some(st) = s.borrow().as_ref() {
-                    paint(st, hdc);
+                    if !st.ulw {
+                        let _ = present(st);
+                    }
                 }
             });
-            let _ = EndPaint(hwnd, &ps);
             LRESULT(0)
         }
         WM_ERASEBKGND => LRESULT(1),
@@ -242,7 +292,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                     let h = hit(st, x, y);
                     if h != st.hover {
                         st.hover = h;
-                        let _ = InvalidateRect(Some(hwnd), None, false);
+                        let _ = present(st);
                     }
                 }
             });
@@ -254,9 +304,9 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 if let Some(st) = s.borrow_mut().as_mut() {
                     st.tracking = false;
                     st.hover = None;
+                    let _ = present(st);
                 }
             });
-            let _ = InvalidateRect(Some(hwnd), None, false);
             LRESULT(0)
         }
         WM_LBUTTONUP => {
@@ -286,7 +336,7 @@ pub fn register_class() {
 }
 
 /// Pokazuje (albo przenosi) przyciski w prawym dolnym rogu głównego monitora.
-pub fn show(host: &Host, name: &str, paused: bool, anchor: Anchor, on_click: fn(Btn)) {
+pub fn show(host: &Host, name: &str, paused: bool, anchor: Anchor, style: Style, on_click: fn(Btn)) {
     hide();
     unsafe {
         let hm = MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY);
@@ -303,7 +353,12 @@ pub fn show(host: &Host, name: &str, paused: bool, anchor: Anchor, on_click: fn(
             paused,
             hover: None,
             tracking: false,
-            scale,
+            fixed_w: match anchor {
+                Anchor::Under(r) => Some(r.right - r.left),
+                Anchor::Corner => None,
+            },
+            style,
+            ulw: true,
             w: 0,
             h: 0,
             rects: Vec::new(),
@@ -316,15 +371,12 @@ pub fn show(host: &Host, name: &str, paused: bool, anchor: Anchor, on_click: fn(
         let margin = s(8.0, scale);
         // Pozycja na ekranie: pod nakładką (wyrównana do jej strony) albo w rogu.
         let (sx, sy) = match anchor {
-            Anchor::Under(r, align) => {
-                let x = match align {
-                    -1 => r.left,
-                    0 => (r.left + r.right - st.w) / 2,
-                    _ => r.right - st.w,
-                };
-                let mut y = r.bottom + s(6.0, scale);
+            Anchor::Under(r) => {
+                // Dokładnie pod panelem nakładki, tej samej szerokości.
+                let x = r.left;
+                let mut y = r.bottom;
                 if y + st.h > mi.rcWork.bottom {
-                    y = r.top - st.h - s(6.0, scale);
+                    y = r.top - st.h;
                 }
                 (x.clamp(mi.rcMonitor.left, mi.rcMonitor.right - st.w), y.max(mi.rcMonitor.top))
             }
@@ -350,9 +402,14 @@ pub fn show(host: &Host, name: &str, paused: bool, anchor: Anchor, on_click: fn(
         ) else {
             return;
         };
-        let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), 225, LWA_ALPHA);
-        let rgn = CreateRoundRectRgn(0, 0, st.w + 1, st.h + 1, s(8.0, scale), s(8.0, scale));
-        SetWindowRgn(hwnd, Some(rgn), false);
+        st.hwnd = hwnd;
+        if !present(&st) {
+            // Rysowanie z kanałem alfa nie działa – zwykłe okno warstwowe.
+            log("Przyciski: tryb zapasowy (bez UpdateLayeredWindow)");
+            st.ulw = false;
+            let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), 220, LWA_ALPHA);
+            present(&st);
+        }
         // Nad ikonami pulpitu.
         let _ = SetWindowPos(hwnd, Some(HWND_TOP), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         let _ = ShowWindow(hwnd, SW_SHOWNA);
@@ -371,36 +428,28 @@ pub fn show(host: &Host, name: &str, paused: bool, anchor: Anchor, on_click: fn(
 
 /// Aktualizuje nazwę tapety i stan pauzy.
 pub fn update(name: &str, paused: bool) {
-    let hwnd = ST.with(|cell| {
+    ST.with(|cell| {
         let mut b = cell.borrow_mut();
-        let st = b.as_mut()?;
-        let resize = st.name != name;
+        let Some(st) = b.as_mut() else { return };
         st.name = name.to_string();
         st.paused = paused;
-        if resize {
-            let hdc = unsafe { GetDC(None) };
-            let old_w = st.w;
-            layout(st, hdc);
-            unsafe {
-                ReleaseDC(None, hdc);
-                // Rośnie w lewo – prawa krawędź zostaje przy rogu ekranu.
+        let (ow, oh) = (st.w, st.h);
+        let hdc = unsafe { GetDC(None) };
+        layout(st, hdc);
+        unsafe {
+            ReleaseDC(None, hdc);
+            if (st.w, st.h) != (ow, oh) {
+                // Przyciski w rogu rosną w lewo – prawa krawędź zostaje przy rogu ekranu.
                 let mut r = RECT::default();
                 let _ = GetWindowRect(st.hwnd, &mut r);
                 let parent = GetParent(st.hwnd).unwrap_or_default();
-                let mut pt = POINT { x: r.left - (st.w - old_w), y: r.top };
+                let mut pt = POINT { x: r.left - (st.w - ow), y: r.top };
                 let _ = ScreenToClient(parent, &mut pt);
                 let _ = SetWindowPos(st.hwnd, None, pt.x, pt.y, st.w, st.h, SWP_NOZORDER | SWP_NOACTIVATE);
-                let rgn = CreateRoundRectRgn(0, 0, st.w + 1, st.h + 1, s(8.0, st.scale), s(8.0, st.scale));
-                SetWindowRgn(st.hwnd, Some(rgn), false);
             }
         }
-        Some(st.hwnd)
+        let _ = present(st);
     });
-    if let Some(h) = hwnd {
-        unsafe {
-            let _ = InvalidateRect(Some(h), None, false);
-        }
-    }
 }
 
 pub fn hide() {

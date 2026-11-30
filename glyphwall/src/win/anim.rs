@@ -70,6 +70,8 @@ pub struct Surface {
     pub has_hud: bool,
     /// Gdzie na ekranie jest nakładka (piksele ekranu) – tam trafiają przyciski.
     pub hud_rect: Option<RECT>,
+    /// Rozmiar czcionki znaków (piksele).
+    pub font_px: i32,
     ox: i32,
     oy: i32,
     w: i32,
@@ -109,7 +111,10 @@ impl Surface {
             if let Some((x, y, w, h)) = crate::hud::stamp(&mut self.out, c, d) {
                 let (cw, ch) = (self.atlas.cw as i32, self.atlas.ch as i32);
                 let (l, t) = (self.rect.left + self.ox, self.rect.top + self.oy);
-                self.hud_rect = Some(RECT { left: l + x * cw, top: t + y * ch, right: l + (x + w) * cw, bottom: t + (y + h) * ch });
+                // Cały panel (z marginesem przyciemnienia: 2 kolumny, 1 wiersz).
+                let (x0, x1) = ((x - 2).max(0), (x + w + 2).min(self.out.cols as i32));
+                let (y0, y1) = ((y - 1).max(0), (y + h + 1).min(self.out.rows as i32));
+                self.hud_rect = Some(RECT { left: l + x0 * cw, top: t + y0 * ch, right: l + x1 * cw, bottom: t + y1 * ch });
             }
         }
     }
@@ -375,6 +380,7 @@ impl Animator {
                 out,
                 has_hud,
                 hud_rect: None,
+                font_px: super::render::font_px(cfg, dpi),
                 covered: false,
             };
             s.ox = s.ox.max(0);
@@ -404,6 +410,11 @@ impl Animator {
     /// Czy któraś powierzchnia potrzebuje kolejnych klatek.
     pub fn needs_frames(&self, global_pause: bool, pause_covered: bool) -> bool {
         !global_pause && self.surfaces.iter().any(|s| (!s.is_static() || (s.has_hud && self.hud.enabled())) && !(pause_covered && s.covered))
+    }
+
+    /// Rozmiar znaków na powierzchni z nakładką (przyciski mają taki sam).
+    pub fn hud_font_px(&self) -> i32 {
+        self.surfaces.iter().find(|s| s.has_hud).or(self.surfaces.first()).map(|s| s.font_px).unwrap_or(14)
     }
 
     /// Położenie nakładki na ekranie (dla przycisków).

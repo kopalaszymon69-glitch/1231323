@@ -129,3 +129,23 @@ pub fn autostart_enabled() -> bool {
         RegGetValueW(HKEY_CURRENT_USER, windows::core::PCWSTR(k.as_ptr()), windows::core::PCWSTR(name.as_ptr()), RRF_RT_REG_SZ, None, None, Some(&mut size)).is_ok()
     }
 }
+
+/// Wersja Windows do dziennika, np. "Windows 10 Pro 22H2 (build 19045)".
+pub fn os_version() -> String {
+    use windows::Win32::System::Registry::*;
+    let get = |name: &str| -> String {
+        unsafe {
+            let k = wide("SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion");
+            let n = wide(name);
+            let mut buf = [0u16; 128];
+            let mut size = (buf.len() * 2) as u32;
+            if RegGetValueW(HKEY_LOCAL_MACHINE, windows::core::PCWSTR(k.as_ptr()), windows::core::PCWSTR(n.as_ptr()), RRF_RT_REG_SZ, None, Some(buf.as_mut_ptr() as *mut _), Some(&mut size)).is_ok() {
+                let len = buf.iter().position(|&c| c == 0).unwrap_or(0);
+                String::from_utf16_lossy(&buf[..len])
+            } else {
+                String::new()
+            }
+        }
+    };
+    format!("{} {} (build {})", get("ProductName"), get("DisplayVersion"), get("CurrentBuild"))
+}

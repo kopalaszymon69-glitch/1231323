@@ -126,6 +126,8 @@ pub enum Cmd {
     HudColor,
     /// Okno ustawień.
     OpenSettings,
+    /// Dziennik zdarzeń w Notatniku.
+    OpenLog,
     /// Okno do wpisania miasta dla pogody.
     WeatherCity,
     SetWeatherCity(String),

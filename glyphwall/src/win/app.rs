@@ -250,6 +250,12 @@ impl App {
                 self.hud_changed();
                 self.refresh_weather();
             }
+            Cmd::OpenLog => {
+                let p = HSTRING::from(self.paths.log.as_os_str());
+                unsafe {
+                    ShellExecuteW(None, w!("open"), w!("notepad.exe"), &p, PCWSTR::null(), SW_SHOWNORMAL);
+                }
+            }
             Cmd::OpenSettings => {
                 let mut walls: Vec<(Cmd, String, bool)> = vec![(
                     Cmd::Builtin(0),
@@ -439,17 +445,16 @@ impl App {
             if let Some(h) = host {
                 // Przyciski pod nakładką z zegarem (jeśli jest), inaczej w rogu.
                 let anchor = match self.animator.as_ref().and_then(|a| a.hud_rect()) {
-                    Some(r) => {
-                        let align = match crate::hud::Pos::from_id(&self.cfg.hud_position) {
-                            crate::hud::Pos::TopLeft | crate::hud::Pos::BottomLeft => -1,
-                            crate::hud::Pos::Center => 0,
-                            _ => 1,
-                        };
-                        widget::Anchor::Under(r, align)
-                    }
+                    Some(r) => widget::Anchor::Under(r),
                     None => widget::Anchor::Corner,
                 };
-                widget::show(&h, &name, self.flags.manual, anchor, on_widget);
+                let style = widget::Style {
+                    font: self.cfg.font.clone(),
+                    font_px: self.animator.as_ref().map(|a| a.hud_font_px()).unwrap_or(14),
+                    color: crate::color::parse_hex(&self.cfg.hud_color).unwrap_or(0xD9D9D9),
+                    panel: self.cfg.hud_panel || matches!(anchor, widget::Anchor::Corner),
+                };
+                widget::show(&h, &name, self.flags.manual, anchor, style, on_widget);
             }
         } else {
             widget::update(&name, self.flags.manual);
@@ -695,6 +700,7 @@ impl App {
                 log(&format!("Animacja: pauza {:?}", self.flags));
             }
         }
+        self.update_tip();
     }
 
     fn tick(&mut self) {
@@ -709,7 +715,24 @@ impl App {
             Source::Builtin { id } => builtin::name_of(id).to_string(),
             Source::File { path } => Path::new(path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
         };
-        let state = if self.flags.manual { " (paused)" } else { "" };
+        let f = &self.flags;
+        let state = if self.animator.is_none() {
+            ""
+        } else if f.manual {
+            " (paused)"
+        } else if f.display_off {
+            " (paused: screen off)"
+        } else if self.cfg.pause_locked && f.locked {
+            " (paused: screen locked)"
+        } else if self.cfg.pause_battery && f.battery {
+            " (paused: on battery)"
+        } else if self.cfg.pause_fullscreen && f.fullscreen {
+            " (paused: full-screen app)"
+        } else if self.cfg.pause_covered && self.animator.as_ref().is_some_and(|a| a.surfaces.iter().all(|s| s.covered)) {
+            " (paused: desktop covered)"
+        } else {
+            ""
+        };
         self.tray.set_tip(&format!("Glyphwall – {name}{state}"));
     }
 
