@@ -12,6 +12,9 @@ use super::wallpaper::Monitor;
 use crate::color;
 use crate::config::{Config, Source};
 use crate::effects::Runner;
+use crate::hud::{HudConfig, HudData};
+use windows::Win32::System::SystemInformation::{GetLocalTime, GlobalMemoryStatusEx, MEMORYSTATUSEX};
+use windows::Win32::System::Threading::GetSystemTimes;
 use crate::grid::Grid;
 use crate::raster::Atlas;
 use std::time::Instant;
@@ -61,6 +64,10 @@ pub struct Surface {
     runner: Runner,
     atlas: Atlas,
     shown: Grid,
+    /// Klatka do pokazania: tapeta + nakładka (zegar itd.).
+    out: Grid,
+    /// Czy na tej powierzchni rysujemy nakładkę (główny monitor).
+    pub has_hud: bool,
     ox: i32,
     oy: i32,
     w: i32,
@@ -92,6 +99,14 @@ impl Surface {
         self.runner.is_static()
     }
 
+    /// Składa klatkę: tapeta + ewentualna nakładka.
+    fn compose(&mut self, hud: Option<(&HudConfig, &HudData)>) {
+        self.out.cells.copy_from_slice(&self.runner.grid.cells);
+        if let (true, Some((c, d))) = (self.has_hud, hud) {
+            crate::hud::stamp(&mut self.out, c, d);
+        }
+    }
+
     /// Rysuje pas wierszy r0..r1, kolumny c0..=c1, z siatki `src_shown`
     /// (true – z tego, co już pokazane, false – z bieżącej klatki).
     fn draw_band(&mut self, hdc: HDC, r0: usize, r1: usize, c0: usize, c1: usize, from_shown: bool) {
@@ -101,7 +116,7 @@ impl Surface {
         if self.buf.len() < bw * bh {
             self.buf.resize(bw * bh, 0);
         }
-        let grid = if from_shown { &self.shown } else { &self.runner.grid };
+        let grid = if from_shown { &self.shown } else { &self.out };
         for r in r0..r1 {
             self.atlas.draw_cells(&grid.row(r)[c0..=c1], &mut self.buf, bw, 0, (r - r0) * ch);
         }
@@ -132,7 +147,7 @@ impl Surface {
     /// B) krótkie odcinki w każdym wierszu osobno.
     /// Koszt = liczba pikseli + CALL_COST × liczba wywołań rysowania.
     fn present(&mut self, hdc: HDC) -> usize {
-        let (rows, cols) = (self.runner.grid.rows, self.runner.grid.cols);
+        let (rows, cols) = (self.out.rows, self.out.cols);
         let (cw, ch) = (self.atlas.cw, self.atlas.ch);
         let cell_px = cw * ch;
         let mut runs = std::mem::take(&mut self.runs);
@@ -140,7 +155,7 @@ impl Surface {
         let mut calls = 0;
         let mut r = 0;
         while r < rows {
-            row_runs(self.runner.grid.row(r), self.shown.row(r), &mut tmp);
+            row_runs(self.out.row(r), self.shown.row(r), &mut tmp);
             if tmp.is_empty() {
                 r += 1;
                 continue;
@@ -150,7 +165,7 @@ impl Surface {
             runs.extend(tmp.iter().map(|&(a, b)| (r, a, b)));
             let mut r1 = r + 1;
             while r1 < rows && r1 - r < BAND {
-                row_runs(self.runner.grid.row(r1), self.shown.row(r1), &mut tmp);
+                row_runs(self.out.row(r1), self.shown.row(r1), &mut tmp);
                 if tmp.is_empty() {
                     break;
                 }
@@ -171,7 +186,7 @@ impl Surface {
                     calls += 1;
                 }
             }
-            self.shown.cells[r * cols..r1 * cols].copy_from_slice(&self.runner.grid.cells[r * cols..r1 * cols]);
+            self.shown.cells[r * cols..r1 * cols].copy_from_slice(&self.out.cells[r * cols..r1 * cols]);
             r = r1;
         }
         self.runs = runs;
@@ -216,6 +231,58 @@ pub struct Animator {
     pub host: Host,
     pub surfaces: Vec<Surface>,
     last: Instant,
+    hud: HudConfig,
+    hud_data: HudData,
+    stats: SysStats,
+    hud_t: Instant,
+}
+
+/// Odczyt zegara, daty i użycia CPU/RAM dla nakładki.
+pub struct SysStats {
+    prev: Option<(u64, u64)>,
+    cpu: f32,
+}
+
+fn ft(f: FILETIME) -> u64 {
+    (f.dwHighDateTime as u64) << 32 | f.dwLowDateTime as u64
+}
+
+impl SysStats {
+    pub fn new() -> SysStats {
+        SysStats { prev: None, cpu: 0.0 }
+    }
+
+    pub fn read(&mut self) -> HudData {
+        unsafe {
+            let (mut idle, mut kernel, mut user) = (FILETIME::default(), FILETIME::default(), FILETIME::default());
+            if GetSystemTimes(Some(&mut idle), Some(&mut kernel), Some(&mut user)).is_ok() {
+                let (i, t) = (ft(idle), ft(kernel) + ft(user));
+                if let Some((pi, pt)) = self.prev {
+                    let (di, dt) = (i.saturating_sub(pi), t.saturating_sub(pt));
+                    if dt > 0 {
+                        self.cpu = (1.0 - di as f32 / dt as f32).clamp(0.0, 1.0);
+                    }
+                }
+                self.prev = Some((i, t));
+            }
+            let mut ms = MEMORYSTATUSEX { dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
+            let _ = GlobalMemoryStatusEx(&mut ms);
+            let gb = 1024.0 * 1024.0 * 1024.0;
+            let t = GetLocalTime();
+            HudData {
+                h: t.wHour as u32,
+                m: t.wMinute as u32,
+                s: t.wSecond as u32,
+                weekday: t.wDayOfWeek as u32,
+                day: t.wDay as u32,
+                month: t.wMonth as u32,
+                year: t.wYear as u32,
+                cpu: self.cpu,
+                ram_used_gb: (ms.ullTotalPhys.saturating_sub(ms.ullAvailPhys)) as f32 / gb,
+                ram_total_gb: ms.ullTotalPhys as f32 / gb,
+            }
+        }
+    }
 }
 
 unsafe extern "system" fn surface_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
@@ -246,6 +313,12 @@ impl Animator {
     /// Tworzy okna animacji. `targets` – (identyfikator monitora, prostokąt, DPI, źródło).
     pub fn start(targets: Vec<(String, RECT, u32, Source)>, cfg: &Config) -> Result<(Animator, Vec<String>), String> {
         let host = desktop::find_host().ok_or("Desktop layer (WorkerW) not found")?;
+        let hud_cfg = cfg.hud();
+        let mut stats = SysStats::new();
+        let hud_data = stats.read();
+        let hud = &hud_cfg;
+        // Bez głównego monitora wśród celów – nakładka na pierwszym.
+        let any_primary = targets.iter().any(|t| t.1.left <= 0 && t.1.top <= 0 && t.1.right > 0 && t.1.bottom > 0);
         let mut surfaces = Vec::new();
         let mut warnings = Vec::new();
         let clock = local_clock();
@@ -260,7 +333,13 @@ impl Animator {
             };
             let (cols, rows) = ((w as usize / atlas.cw).max(1), (h as usize / atlas.ch).max(1));
             let runner = Runner::with_effect(effect, cols, rows, 0xC0FFEE + i as u64, clock);
-            let shown = runner.grid.clone();
+            // Nakładka na monitorze głównym (zawierającym punkt 0,0) albo jedynym.
+            let has_hud = rect.left <= 0 && rect.top <= 0 && rect.right > 0 && rect.bottom > 0;
+            let mut out = runner.grid.clone();
+            if has_hud {
+                crate::hud::stamp(&mut out, hud, &hud_data);
+            }
+            let shown = out.clone();
             let margin = crate::render::margin_color(&shown, 0);
             let Some(hwnd) = desktop::create_surface(&host, rect, SURFACE_CLASS) else {
                 for s in &surfaces {
@@ -286,6 +365,8 @@ impl Animator {
                 runner,
                 atlas,
                 shown,
+                out,
+                has_hud,
                 covered: false,
             };
             s.ox = s.ox.max(0);
@@ -293,17 +374,38 @@ impl Animator {
             log(&format!("Animacja: monitor {} ({}) {}x{} siatka {}x{} komórka {}x{} {:?}", i + 1, s.monitor_id, w, h, cols, rows, s.atlas.cw, s.atlas.ch, host.layout));
             surfaces.push(s);
         }
+        if !any_primary {
+            if let Some(s) = surfaces.first_mut() {
+                s.has_hud = true;
+                s.compose(Some((&hud_cfg, &hud_data)));
+                s.shown = s.out.clone();
+            }
+        }
         for s in &surfaces {
             unsafe {
                 let _ = InvalidateRect(Some(s.hwnd), None, false);
             }
         }
-        Ok((Animator { host, surfaces, last: Instant::now() }, warnings))
+        Ok((Animator { host, surfaces, last: Instant::now(), hud: hud_cfg, hud_data, stats, hud_t: Instant::now() }, warnings))
     }
 
     /// Czy któraś powierzchnia potrzebuje kolejnych klatek.
     pub fn needs_frames(&self, global_pause: bool, pause_covered: bool) -> bool {
-        !global_pause && self.surfaces.iter().any(|s| !s.is_static() && !(pause_covered && s.covered))
+        !global_pause && self.surfaces.iter().any(|s| (!s.is_static() || (s.has_hud && self.hud.enabled())) && !(pause_covered && s.covered))
+    }
+
+    /// Nowe ustawienia nakładki.
+    pub fn set_hud(&mut self, hud: HudConfig) {
+        self.hud = hud;
+        self.hud_data = self.stats.read();
+        for s in self.surfaces.iter_mut().filter(|s| s.has_hud) {
+            s.compose(Some((&self.hud, &self.hud_data)));
+            unsafe {
+                let hdc = GetDC(Some(s.hwnd));
+                s.present(hdc);
+                ReleaseDC(Some(s.hwnd), hdc);
+            }
+        }
     }
 
     /// Po pauzie – żeby animacja nie "przeskoczyła".
@@ -317,11 +419,24 @@ impl Animator {
         let dt = now.duration_since(self.last).as_secs_f32();
         self.last = now;
         let clock = local_clock();
+        // Dane nakładki (zegar, CPU/RAM) – co pół sekundy wystarczy.
+        let hud_on = self.hud.enabled();
+        if hud_on && now.duration_since(self.hud_t).as_millis() >= 500 {
+            self.hud_data = self.stats.read();
+            self.hud_t = now;
+        }
         for s in self.surfaces.iter_mut() {
-            if s.is_static() || (pause_covered && s.covered) {
+            if pause_covered && s.covered {
                 continue;
             }
-            s.runner.step(dt, clock);
+            let animate = !s.is_static();
+            if !animate && !(s.has_hud && hud_on) {
+                continue;
+            }
+            if animate {
+                s.runner.step(dt, clock);
+            }
+            s.compose(if hud_on { Some((&self.hud, &self.hud_data)) } else { None });
             unsafe {
                 let hdc = GetDC(Some(s.hwnd));
                 s.present(hdc);
@@ -344,7 +459,9 @@ impl Animator {
         for s in self.surfaces.iter_mut() {
             if matches!(&s.source, Source::Builtin { id } if id == effect_id) {
                 s.runner.recolor(colors);
-                s.shown = s.runner.grid.clone();
+                let hud = self.hud.enabled().then_some((&self.hud, &self.hud_data));
+                s.compose(hud);
+                s.shown = s.out.clone();
                 s.margin = crate::render::margin_color(&s.shown, 0);
                 unsafe {
                     let _ = InvalidateRect(Some(s.hwnd), None, false);

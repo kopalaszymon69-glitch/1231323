@@ -88,6 +88,21 @@ pub struct Config {
     pub show_buttons: bool,
     /// Własne kolory tapet: id tapety → (id koloru → "#RRGGBB").
     pub effect_colors: BTreeMap<String, BTreeMap<String, String>>,
+
+    /// Nakładki na tapetę (tryb animowany): zegar, data, CPU/RAM, napis.
+    pub hud_clock: bool,
+    pub hud_seconds: bool,
+    /// "small" | "medium" | "large"
+    pub hud_size: String,
+    pub hud_date: bool,
+    pub hud_system: bool,
+    pub hud_text: String,
+    /// "top-left" | "top-right" | "center" | "bottom-left" | "bottom-right"
+    pub hud_position: String,
+    pub hud_color: String,
+    pub hud_panel: bool,
+    /// Tryb "Invert (difference)" dla lepszej widoczności.
+    pub hud_invert: bool,
 }
 
 impl Default for Config {
@@ -120,6 +135,16 @@ impl Default for Config {
             recent_files: Vec::new(),
             show_buttons: true,
             effect_colors: BTreeMap::new(),
+            hud_clock: true,
+            hud_seconds: false,
+            hud_size: "medium".into(),
+            hud_date: true,
+            hud_system: false,
+            hud_text: String::new(),
+            hud_position: "top-right".into(),
+            hud_color: "#D9D9D9".into(),
+            hud_panel: true,
+            hud_invert: false,
         }
     }
 }
@@ -154,6 +179,21 @@ impl Config {
             self.font = "Consolas".into();
         }
         self.recent_files.truncate(10);
+    }
+
+    pub fn hud(&self) -> crate::hud::HudConfig {
+        crate::hud::HudConfig {
+            clock: self.hud_clock,
+            seconds: self.hud_seconds,
+            size: self.hud_size.clone(),
+            date: self.hud_date,
+            system: self.hud_system,
+            text: self.hud_text.clone(),
+            pos: crate::hud::Pos::from_id(&self.hud_position),
+            color: color::parse_hex(&self.hud_color).unwrap_or(0xD9D9D9),
+            panel: self.hud_panel,
+            invert: self.hud_invert,
+        }
     }
 
     /// Kolory tapety: zapisane przez użytkownika albo domyślne.

@@ -101,7 +101,24 @@ fn anim(args: &[String]) {
                 t += dt;
                 run.step(dt, clock(t));
             }
-            let px = render_grid(&run.grid, &mut atlas, fw, fh);
+            let mut shown = run.grid.clone();
+            if std::env::var("HUD").is_ok() {
+                let hc = glyphwall::hud::HudConfig {
+                    clock: true,
+                    seconds: false,
+                    size: std::env::var("HUD").unwrap(),
+                    date: true,
+                    system: true,
+                    text: String::new(),
+                    pos: glyphwall::hud::Pos::from_id(&std::env::var("HUD_POS").unwrap_or_default()),
+                    color: if std::env::var("HUD_INV").is_ok() { 0xFFFFFF } else { 0xD9D9D9 },
+                    panel: std::env::var("HUD_INV").is_err(),
+                    invert: std::env::var("HUD_INV").is_ok(),
+                };
+                let d = glyphwall::hud::HudData { h: 21, m: 37, s: 5, weekday: 1, day: 30, month: 11, year: 2026, cpu: 0.07, ram_used_gb: 9.8, ram_total_gb: 16.0 };
+                glyphwall::hud::stamp(&mut shown, &hc, &d);
+            }
+            let px = render_grid(&shown, &mut atlas, fw, fh);
             let (ox, oy) = ((i % 2) * fw, (i / 2) * fh);
             for y in 0..fh {
                 sheet[(oy + y) * fw * 2 + ox..(oy + y) * fw * 2 + ox + fw].copy_from_slice(&px[y * fw..(y + 1) * fw]);

@@ -2,6 +2,7 @@
 
 use super::anim::{self, Animator};
 use super::colors;
+use super::input;
 use super::desktop;
 use super::widget::{self, Btn};
 use super::pause;
@@ -234,6 +235,37 @@ impl App {
                 self.refresh_widget(true);
             }
             Cmd::ShowMenu => {}
+            Cmd::HudToggle(i) => {
+                let c = &mut self.cfg;
+                match i {
+                    0 => c.hud_clock = !c.hud_clock,
+                    1 => c.hud_seconds = !c.hud_seconds,
+                    2 => c.hud_date = !c.hud_date,
+                    3 => c.hud_system = !c.hud_system,
+                    4 => c.hud_panel = !c.hud_panel,
+                    _ => c.hud_invert = !c.hud_invert,
+                }
+                self.hud_changed();
+            }
+            Cmd::HudSize(i) => {
+                self.cfg.hud_size = crate::hud::SIZES[i].0.into();
+                self.hud_changed();
+            }
+            Cmd::HudPos(i) => {
+                self.cfg.hud_position = crate::hud::POSITIONS[i].0.into();
+                self.hud_changed();
+            }
+            Cmd::HudText => input::ask("Glyphwall – custom text", "Text shown on the wallpaper (up to 6 lines, empty = none):", &self.cfg.hud_text, on_hud_text),
+            Cmd::SetHudText(t) => {
+                self.cfg.hud_text = t.lines().take(6).map(|l| l.chars().take(80).collect::<String>()).collect::<Vec<_>>().join("\n");
+                self.hud_changed();
+            }
+            Cmd::HudColor => {
+                let d = Config::default();
+                let hc = crate::color::parse_hex(&self.cfg.hud_color).unwrap_or(0xD9D9D9);
+                let def = crate::color::parse_hex(&d.hud_color).unwrap_or(0xD9D9D9);
+                colors::open("Overlays", "__hud".into(), vec![colors::Entry { id: "text".into(), name: "Overlay text".into(), color: hc, default: def }], on_color);
+            }
             Cmd::Exit => self.exit(),
             Cmd::OpenFile(p) => self.open_file(&p),
             Cmd::Ping => self.balloon("Glyphwall is already running", "Its icon is in the system tray next to the clock (sometimes under the ^ arrow).", false),
@@ -409,7 +441,26 @@ impl App {
         colors::open(&title, key, entries, on_color);
     }
 
+    /// Zmieniły się ustawienia nakładki.
+    fn hud_changed(&mut self) {
+        self.save_cfg();
+        let hud = self.cfg.hud();
+        if let Some(a) = self.animator.as_mut() {
+            a.set_hud(hud);
+        }
+        self.update_timer();
+    }
+
     fn set_color(&mut self, key: String, slot: String, val: Option<u32>) {
+        if key == "__hud" {
+            self.cfg.hud_color = match val {
+                Some(c) => crate::color::to_hex(c),
+                None => Config::default().hud_color,
+            };
+            let _ = slot;
+            self.hud_changed();
+            return;
+        }
         if key == "__file" {
             let d = Config::default();
             match (slot.as_str(), val) {
@@ -907,6 +958,7 @@ pub fn run(paths: Paths, file_arg: Option<String>) {
         MAIN_HWND.store(hwnd.0 as isize, Ordering::Relaxed);
         anim::register_class();
         widget::register_class();
+        input::register_class();
         colors::register_class();
         let _ = WTSRegisterSessionNotification(hwnd, 0);
         let _ = RegisterPowerSettingNotification(HANDLE(hwnd.0), &GUID_CONSOLE_DISPLAY_STATE, DEVICE_NOTIFY_WINDOW_HANDLE);
@@ -995,6 +1047,11 @@ fn on_widget(b: Btn) {
         Btn::Menu => Cmd::ShowMenu,
     };
     defer(main_hwnd(), cmd);
+}
+
+/// Tekst wpisany w okienku "custom text".
+fn on_hud_text(t: String) {
+    defer(main_hwnd(), Cmd::SetHudText(t));
 }
 
 /// Zmiana w oknie kolorów.

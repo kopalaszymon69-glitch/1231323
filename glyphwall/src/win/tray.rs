@@ -116,6 +116,14 @@ pub enum Cmd {
     ToggleButtons,
     /// Menu otwarte z przycisku na pulpicie.
     ShowMenu,
+    /// Nakładki: 0 zegar, 1 sekundy, 2 data, 3 CPU/RAM, 4 przyciemnienie, 5 invert
+    HudToggle(usize),
+    HudSize(usize),
+    HudPos(usize),
+    /// Okno do wpisania własnego napisu.
+    HudText,
+    SetHudText(String),
+    HudColor,
     /// Plik przekazany z drugiej kopii programu albo okna wyboru pliku.
     OpenFile(String),
     /// Ktoś uruchomił program drugi raz bez pliku.
@@ -178,6 +186,11 @@ const ID_MODE_STATIC: u32 = 971;
 const ID_PAUSE: u32 = 972;
 const ID_COLORS_WIN: u32 = 973;
 const ID_BUTTONS: u32 = 974;
+const ID_HUD: u32 = 1300;
+const ID_HUD_SIZE: u32 = 1320;
+const ID_HUD_POS: u32 = 1330;
+const ID_HUD_TEXT: u32 = 1340;
+const ID_HUD_COLOR: u32 = 1341;
 const ID_EXIT: u32 = 999;
 const ID_EFFECT: u32 = 1000;
 const ID_OVERLAY: u32 = 1100;
@@ -287,6 +300,29 @@ fn build(m: &MenuModel) -> Menu {
     root.item(ID_COLORS_WIN, "Wallpaper colors…", false, true);
     root.item(ID_BUTTONS, "Desktop buttons", c.show_buttons, true);
 
+    let hud = Menu::new();
+    hud.item(ID_HUD, "Clock", c.hud_clock, true);
+    hud.item(ID_HUD + 1, "Show seconds", c.hud_seconds, c.hud_clock);
+    let hs = Menu::new();
+    for (i, (id, name)) in crate::hud::SIZES.iter().enumerate() {
+        hs.radio(ID_HUD_SIZE + i as u32, name, c.hud_size == *id);
+    }
+    hud.sub("Clock size", hs);
+    hud.item(ID_HUD + 2, "Date", c.hud_date, true);
+    hud.item(ID_HUD + 3, "CPU && RAM usage", c.hud_system, true);
+    let label = if c.hud_text.trim().is_empty() { "Custom text…".to_string() } else { format!("Custom text: {}…", c.hud_text.lines().next().unwrap_or("").chars().take(24).collect::<String>()) };
+    hud.item(ID_HUD_TEXT, &label, !c.hud_text.trim().is_empty(), true);
+    hud.sep();
+    let hp = Menu::new();
+    for (i, (id, name)) in crate::hud::POSITIONS.iter().enumerate() {
+        hp.radio(ID_HUD_POS + i as u32, name, c.hud_position == *id);
+    }
+    hud.sub("Position", hp);
+    hud.item(ID_HUD_COLOR, "Overlay color…", false, true);
+    hud.item(ID_HUD + 5, "Invert (difference) – readable on any wallpaper", c.hud_invert, true);
+    hud.item(ID_HUD + 4, "Dim wallpaper behind overlay", c.hud_panel, true);
+    root.sub(if anim { "Overlays" } else { "Overlays (animated mode only)" }, hud);
+
     let fps = Menu::new();
     for (i, f) in FPS.iter().enumerate() {
         let note = match *f {
@@ -385,6 +421,8 @@ fn decode(id: u32) -> Option<Cmd> {
         ID_PAUSE => Cmd::Pause,
         ID_COLORS_WIN => Cmd::OpenColors,
         ID_BUTTONS => Cmd::ToggleButtons,
+        ID_HUD_TEXT => Cmd::HudText,
+        ID_HUD_COLOR => Cmd::HudColor,
         _ => {
             if let Some(i) = r(ID_RECENT, 10) {
                 Cmd::Recent(i)
@@ -412,6 +450,12 @@ fn decode(id: u32) -> Option<Cmd> {
                 Cmd::Fps(FPS[i])
             } else if let Some(i) = r(ID_AUTO, 4) {
                 Cmd::AutoPause(i)
+            } else if let Some(i) = r(ID_HUD, 6) {
+                Cmd::HudToggle(i)
+            } else if let Some(i) = r(ID_HUD_SIZE, crate::hud::SIZES.len()) {
+                Cmd::HudSize(i)
+            } else if let Some(i) = r(ID_HUD_POS, crate::hud::POSITIONS.len()) {
+                Cmd::HudPos(i)
             } else {
                 return None;
             }

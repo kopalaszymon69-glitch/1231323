@@ -6,6 +6,7 @@ mod colors;
 mod desktop;
 mod pause;
 mod glyphs;
+mod input;
 mod render;
 mod tray;
 mod util;

@@ -10,5 +10,6 @@ pub mod convert;
 pub mod decode;
 pub mod effects;
 pub mod grid;
+pub mod hud;
 pub mod raster;
 pub mod render;
