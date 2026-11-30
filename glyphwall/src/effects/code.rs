@@ -12,14 +12,17 @@ pub fn matrix() -> Box<dyn Effect> {
     Box::new(Rain::new(RainStyle {
         chars: "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijkmnopqrstuvwxyz@#$%&*+=<>?!/\\|{}[]:;",
         kana: false,
-        bg: 0x010502,
-        head: 0xC4F2CE,
-        stops: &[(0.0, 0x03200A), (0.35, 0x0A4A1A), (0.7, 0x178032), (1.0, 0x3DB85A)],
+        palette: &[
+            ColorSlot { id: "head", name: "Głowa strumienia", default: 0xC4F2CE },
+            ColorSlot { id: "tail", name: "Ogon", default: 0x3DB85A },
+            ColorSlot { id: "tail_end", name: "Koniec ogona", default: 0x002F0A },
+            ColorSlot { id: "bg", name: "Tło", default: 0x010502 },
+        ],
         levels: 8,
         speed: (5.5, 14.0),
         len: (0.25, 0.8),
         density: 0.4,
-        slots: 1,
+        per_col: 1,
         mutate: 0.12,
         alert: false,
     }))
@@ -29,14 +32,17 @@ pub fn matrix_katakana() -> Box<dyn Effect> {
     Box::new(Rain::new(RainStyle {
         chars: "0123456789",
         kana: true,
-        bg: 0x010504,
-        head: 0xC2F6EA,
-        stops: &[(0.0, 0x031E1A), (0.35, 0x09483C), (0.7, 0x147A64), (1.0, 0x38B898)],
+        palette: &[
+            ColorSlot { id: "head", name: "Głowa strumienia", default: 0xC2F6EA },
+            ColorSlot { id: "tail", name: "Ogon", default: 0x38B898 },
+            ColorSlot { id: "tail_end", name: "Koniec ogona", default: 0x002821 },
+            ColorSlot { id: "bg", name: "Tło", default: 0x010504 },
+        ],
         levels: 8,
         speed: (4.0, 10.0),
         len: (0.3, 0.85),
         density: 0.4,
-        slots: 1,
+        per_col: 1,
         mutate: 0.1,
         alert: false,
     }))
@@ -46,14 +52,18 @@ pub fn red_alert() -> Box<dyn Effect> {
     Box::new(Rain::new(RainStyle {
         chars: "0123456789ABCDEF#$%&*+=<>/\\|!?",
         kana: false,
-        bg: 0x050101,
-        head: 0xD88A7C,
-        stops: &[(0.0, 0x1C0404), (0.35, 0x3C0909), (0.7, 0x681511), (1.0, 0x9E2C22)],
+        palette: &[
+            ColorSlot { id: "head", name: "Głowa strumienia", default: 0xD88A7C },
+            ColorSlot { id: "tail", name: "Ogon", default: 0x9E2C22 },
+            ColorSlot { id: "tail_end", name: "Koniec ogona", default: 0x200002 },
+            ColorSlot { id: "bg", name: "Tło", default: 0x050101 },
+            ColorSlot { id: "alert", name: "Napis ALERT", default: 0xE0604E },
+        ],
         levels: 8,
         speed: (4.0, 10.0),
         len: (0.25, 0.7),
         density: 0.35,
-        slots: 1,
+        per_col: 1,
         mutate: 0.1,
         alert: true,
     }))
@@ -63,14 +73,17 @@ pub fn binary_falls() -> Box<dyn Effect> {
     Box::new(Rain::new(RainStyle {
         chars: "01",
         kana: false,
-        bg: 0x01030A,
-        head: 0xBEEAFA,
-        stops: &[(0.0, 0x04142A), (0.35, 0x0A3460), (0.7, 0x16649A), (1.0, 0x3A9ED2)],
+        palette: &[
+            ColorSlot { id: "head", name: "Głowa strumienia", default: 0xBEEAFA },
+            ColorSlot { id: "tail", name: "Ogon", default: 0x3A9ED2 },
+            ColorSlot { id: "tail_end", name: "Koniec ogona", default: 0x00163E },
+            ColorSlot { id: "bg", name: "Tło", default: 0x01030A },
+        ],
         levels: 6,
         speed: (8.0, 16.0),
         len: (0.6, 1.4),
         density: 0.3,
-        slots: 2,
+        per_col: 2,
         mutate: 0.06,
         alert: false,
     }))
@@ -88,6 +101,26 @@ pub fn boot_log() -> Box<dyn Effect> {
     Box::new(BootLog::new())
 }
 
+// ---------------------------------------------------------------------------
+// Kolory ustawiane przez użytkownika
+// ---------------------------------------------------------------------------
+
+/// Domyślne kolory slotów jako tablica (brakujące pozycje = czarny).
+pub(super) fn slot_defaults<const N: usize>(slots: &[ColorSlot]) -> [u32; N] {
+    let mut a = [0; N];
+    for (d, s) in a.iter_mut().zip(slots) {
+        *d = s.default;
+    }
+    a
+}
+
+/// Kopiuje kolory użytkownika (w kolejności slotów) do tablicy efektu.
+pub(super) fn copy_colors(dst: &mut [u32], src: &[u32]) {
+    for (d, s) in dst.iter_mut().zip(src) {
+        *d = s & 0xFFFFFF;
+    }
+}
+
 // ===========================================================================
 // Cyfrowy deszcz – wspólny silnik
 // ===========================================================================
@@ -101,14 +134,19 @@ const RAIN_MAX: usize = 12;
 /// Znacznik komórki do przerysowania.
 const DIRTY: u8 = 255;
 
+/// Indeksy kolorów deszczu (kolejność slotów w `RainStyle::palette`).
+const R_HEAD: usize = 0;
+const R_TAIL: usize = 1;
+const R_END: usize = 2;
+const R_BG: usize = 3;
+const R_ALERT: usize = 4;
+
 struct RainStyle {
     /// Znaki (ASCII); `kana` dokłada katakanę półszerokości U+FF66–U+FF9D.
     chars: &'static str,
     kana: bool,
-    bg: u32,
-    head: u32,
-    /// Gradient ogona: 0 = koniec, 1 = tuż za głową.
-    stops: &'static [(f32, u32)],
+    /// Kolory: głowa, ogon, koniec ogona, tło (+ napis ALERT).
+    palette: &'static [ColorSlot],
     /// Poziomy jasności ogona (mniej = mniej przerysowań).
     levels: usize,
     /// Prędkość strumieni (wiersze/s).
@@ -118,7 +156,7 @@ struct RainStyle {
     /// Jaka część strumieni jest aktywna (0..1).
     density: f32,
     /// Strumieni na kolumnę.
-    slots: usize,
+    per_col: usize,
     /// Szansa zmiany znaku w ogonie (na komórkę na sekundę).
     mutate: f32,
     /// Co jakiś czas ramka „ALERT" na środku.
@@ -140,6 +178,10 @@ struct Drop {
 
 struct Rain {
     st: RainStyle,
+    /// Kolory wg slotów (`R_*`).
+    col: [u32; 5],
+    /// Ramka alarmu: obramowanie jasne/ciemne, napis jasny/ciemny, wnętrze.
+    acol: [u32; 5],
     chars: Vec<char>,
     pal: [u32; RAIN_MAX + 1],
     lv: f32,
@@ -162,6 +204,8 @@ fn rain_level(v: f32, lv: f32) -> u8 {
 impl Rain {
     fn new(st: RainStyle) -> Rain {
         Rain {
+            col: slot_defaults(st.palette),
+            acol: [0; 5],
             st,
             chars: Vec::new(),
             pal: [0; RAIN_MAX + 1],
@@ -206,11 +250,11 @@ impl Rain {
 
     fn draw_alert(&self, g: &mut Grid, age: f32) {
         let Some((ax, ay, aw, ah)) = self.alert_rect() else { return };
-        let bg = self.st.bg;
-        let ibg = 0x110303;
+        let bg = self.col[R_BG];
+        let ibg = self.acol[4];
         // miganie: ok. 2 razy na sekundę
         let on = (age / 0.5).fract() < 0.62;
-        let (bc, tc) = if on { (0x8A2A20, 0xE0604E) } else { (0x4A1611, 0x6E2219) };
+        let (bc, tc) = if on { (self.acol[0], self.acol[2]) } else { (self.acol[1], self.acol[3]) };
         for y in 0..ah {
             for x in 0..aw {
                 let (gx, gy) = ((ax + x) as i32, (ay + y) as i32);
@@ -240,6 +284,14 @@ impl Rain {
 }
 
 impl Effect for Rain {
+    fn colors(&self) -> &'static [ColorSlot] {
+        self.st.palette
+    }
+
+    fn set_colors(&mut self, colors: &[u32]) {
+        copy_colors(&mut self.col, colors);
+    }
+
     fn init(&mut self, g: &mut Grid, cx: &mut Ctx) {
         let (cols, rows) = (g.cols, g.rows);
         self.cols = cols;
@@ -252,14 +304,21 @@ impl Effect for Rain {
         if self.st.kana {
             self.chars.extend((0xFF66u32..=0xFF9D).filter_map(char::from_u32));
         }
+        // Paleta ogona: od końca ogona do koloru tuż za głową (krzywa
+        // dobrana tak, by ciemne poziomy szybciej gasły).
+        let c = self.col;
+        let (end, tail, bg) = (c[R_END], c[R_TAIL], c[R_BG]);
+        let stops = [(0.0, end), (0.35, color::lerp(end, tail, 0.2)), (0.7, color::lerp(end, tail, 0.56)), (1.0, tail)];
         let lv = self.st.levels.clamp(2, RAIN_MAX);
         self.lv = lv as f32;
-        self.pal[0] = self.st.bg;
+        self.pal[0] = bg;
         for l in 1..=lv {
-            self.pal[l] = gradient(self.st.stops, l as f32 / lv as f32);
+            self.pal[l] = gradient(&stops, l as f32 / lv as f32);
         }
-        clear(g, self.st.bg);
-        let slots = self.st.slots.max(1);
+        let a = c[R_ALERT];
+        self.acol = [color::lerp(bg, a, 0.56), color::lerp(bg, a, 0.29), a, color::lerp(bg, a, 0.445), color::lerp(bg, a, 0.047)];
+        clear(g, bg);
+        let slots = self.st.per_col.max(1);
         self.drops = vec![Drop::default(); cols * slots];
         let rng = &mut cx.rng;
         // Stan ustalony od razu: część strumieni jest już w drodze.
@@ -295,7 +354,7 @@ impl Effect for Rain {
             if self.val[k] > 0.0 {
                 let l = rain_level(self.val[k], self.lv);
                 self.lvl[k] = l;
-                g.cells[k] = Cell::new(self.chars[rng.below(nch)], self.pal[l as usize], self.st.bg);
+                g.cells[k] = Cell::new(self.chars[rng.below(nch)], self.pal[l as usize], bg);
             }
         }
         self.alert_at = cx.t + 7.0;
@@ -309,10 +368,10 @@ impl Effect for Rain {
         }
         let (cols, rows) = (self.cols, self.rows);
         let dt = cx.dt;
-        let bg = self.st.bg;
+        let bg = self.col[R_BG];
         let blank = Cell::new(' ', bg, bg);
         let nch = self.chars.len();
-        let slots = self.st.slots.max(1);
+        let slots = self.st.per_col.max(1);
 
         // Koniec alarmu: odtwórz deszcz pod ramką.
         if self.alert_end > 0.0 && cx.t >= self.alert_end {
@@ -413,7 +472,7 @@ impl Effect for Rain {
             }
             let k = d.last as usize * cols + i / slots;
             let c = &mut g.cells[k];
-            c.fg = self.st.head;
+            c.fg = self.col[R_HEAD];
             c.bg = bg;
             if c.ch == ' ' || cx.rng.chance(dt * 3.0) {
                 c.ch = self.chars[cx.rng.below(nch)];
@@ -513,9 +572,18 @@ fn text_area(cols: usize, want: usize) -> (usize, usize) {
 // Bursztynowy CRT
 // ===========================================================================
 
-const AM_BG: u32 = 0x0A0600;
-/// Rodzaje tekstu: znak zachęty, polecenie, wynik, wynik przygaszony.
-const AM_BASE: [u32; 4] = [0x9A6420, 0xDDA040, 0xB27622, 0x7A5018];
+/// Kolory: rodzaje tekstu (znak zachęty, polecenie, wynik, wynik przygaszony),
+/// środek linii skanowania i tło.
+const AM_COLORS: &[ColorSlot] = &[
+    ColorSlot { id: "prompt", name: "Znak zachęty", default: 0x9A6420 },
+    ColorSlot { id: "command", name: "Polecenia", default: 0xDDA040 },
+    ColorSlot { id: "output", name: "Wyniki", default: 0xB27622 },
+    ColorSlot { id: "output_dim", name: "Wyniki przygaszone", default: 0x7A5018 },
+    ColorSlot { id: "scanline", name: "Linia skanowania", default: 0x130B02 },
+    ColorSlot { id: "bg", name: "Tło", default: 0x0A0600 },
+];
+const AM_SCAN: usize = 4;
+const AM_BG: usize = 5;
 const AM_EMPTY: u8 = 255;
 /// Poziomy podświetlenia przez linię skanowania.
 const AM_LV: usize = 4;
@@ -566,6 +634,7 @@ enum AmPhase {
 }
 
 struct Amber {
+    col: [u32; 6],
     cols: usize,
     rows: usize,
     x0: usize,
@@ -590,6 +659,7 @@ struct Amber {
 impl Amber {
     fn new() -> Amber {
         Amber {
+            col: slot_defaults(AM_COLORS),
             cols: 0,
             rows: 0,
             x0: 0,
@@ -597,7 +667,7 @@ impl Amber {
             kind: Vec::new(),
             rlvl: Vec::new(),
             pal: [[0; AM_LV]; 4],
-            bgs: [AM_BG; AM_LV],
+            bgs: [0; AM_LV],
             line: Line::new(),
             cy: 0,
             cxp: 0,
@@ -639,7 +709,7 @@ impl Amber {
         self.cy += 1;
         if self.cy >= self.rows {
             self.cy = self.rows - 1;
-            scroll_up(g, Cell::new(' ', AM_BG, AM_BG));
+            scroll_up(g, Cell::new(' ', self.col[AM_BG], self.col[AM_BG]));
             let c = self.cols;
             let n = self.kind.len();
             if n > c {
@@ -900,21 +970,30 @@ impl Amber {
 }
 
 impl Effect for Amber {
+    fn colors(&self) -> &'static [ColorSlot] {
+        AM_COLORS
+    }
+
+    fn set_colors(&mut self, colors: &[u32]) {
+        copy_colors(&mut self.col, colors);
+    }
+
     fn init(&mut self, g: &mut Grid, cx: &mut Ctx) {
         self.cols = g.cols;
         self.rows = g.rows;
         (self.x0, self.w) = text_area(g.cols, 92);
         self.kind = vec![AM_EMPTY; g.cols * g.rows];
         self.rlvl = vec![0; g.rows];
-        for (i, &b) in AM_BASE.iter().enumerate() {
+        // tekst w pasie skanowania – coraz jaśniejszy odcień swojego koloru
+        for i in 0..4 {
             for l in 0..AM_LV {
-                self.pal[i][l] = color::scale(b, 1.0 + 0.09 * l as f32);
+                self.pal[i][l] = color::scale(self.col[i], 1.0 + 0.09 * l as f32);
             }
         }
         // tło rozjaśnione tylko w samym środku pasa (mniej przerysowań)
-        self.bgs = [AM_BG; AM_LV];
-        self.bgs[AM_LV - 1] = 0x130B02;
-        clear(g, AM_BG);
+        self.bgs = [self.col[AM_BG]; AM_LV];
+        self.bgs[AM_LV - 1] = self.col[AM_SCAN];
+        clear(g, self.col[AM_BG]);
         self.cy = 0;
         self.cxp = 0;
         self.cursor = None;
@@ -962,15 +1041,47 @@ impl Effect for Amber {
 // Hex dump (styl `hexdump -C`)
 // ===========================================================================
 
-const HX_BG: u32 = 0x06080B;
-const HX_OFF: u32 = 0x435060;
-const HX_HEX: u32 = 0x7A8BA4;
-const HX_ZERO: u32 = 0x36404E;
-const HX_ASC: u32 = 0x74B088;
-const HX_DOT: u32 = 0x34503F;
-const HX_PIPE: u32 = 0x374250;
-const HX_HL_BG: u32 = 0x1A2A3E;
-const HX_HL_FG: u32 = 0xD2E0F0;
+const HX_COLORS: &[ColorSlot] = &[
+    ColorSlot { id: "offset", name: "Offsety", default: 0x435060 },
+    ColorSlot { id: "hex", name: "Bajty (hex)", default: 0x7A8BA4 },
+    ColorSlot { id: "ascii", name: "Znaki ASCII", default: 0x74B088 },
+    ColorSlot { id: "hl_text", name: "Podświetlenie – tekst", default: 0xD2E0F0 },
+    ColorSlot { id: "hl_bg", name: "Podświetlenie – tło", default: 0x1A2A3E },
+    ColorSlot { id: "bg", name: "Tło", default: 0x06080B },
+];
+
+/// Kolory hex dumpu wyliczone ze slotów.
+#[derive(Clone, Copy, Default)]
+struct HxPal {
+    off: u32,
+    hex: u32,
+    /// bajty 00 – przygaszone
+    zero: u32,
+    asc: u32,
+    /// kropki zamiast niedrukowalnych znaków
+    dot: u32,
+    pipe: u32,
+    hl_fg: u32,
+    hl_bg: u32,
+    bg: u32,
+}
+
+impl HxPal {
+    fn new(c: &[u32; 6]) -> HxPal {
+        let bg = c[5];
+        HxPal {
+            off: c[0],
+            hex: c[1],
+            zero: color::lerp(bg, c[1], 0.43),
+            asc: c[2],
+            dot: color::lerp(bg, c[2], 0.42),
+            pipe: color::lerp(bg, c[0], 0.8),
+            hl_fg: c[3],
+            hl_bg: c[4],
+            bg,
+        }
+    }
+}
 const HEXD: &[u8; 16] = b"0123456789abcdef";
 
 /// Nagłówek ELF (x86-64).
@@ -1002,6 +1113,8 @@ enum Seg {
 }
 
 struct HexDump {
+    col: [u32; 6],
+    p: HxPal,
     cols: usize,
     rows: usize,
     x0: usize,
@@ -1022,6 +1135,8 @@ struct HexDump {
 impl HexDump {
     fn new() -> HexDump {
         HexDump {
+            col: slot_defaults(HX_COLORS),
+            p: HxPal::default(),
             cols: 0,
             rows: 0,
             x0: 0,
@@ -1119,21 +1234,21 @@ impl HexDump {
     /// Wypisuje kolejną linię w wierszu `y`.
     fn emit(&mut self, g: &mut Grid, rng: &mut Rng) {
         if self.y >= self.rows {
-            scroll_up(g, Cell::new(' ', HX_BG, HX_BG));
+            scroll_up(g, Cell::new(' ', self.p.bg, self.p.bg));
             self.y = self.rows - 1;
         }
         let y = self.y as i32;
         let x0 = self.x0 as i32;
         let n = self.n;
         if !self.gen(rng) {
-            g.set(x0, y, Cell::new('*', HX_OFF, HX_BG));
+            g.set(x0, y, Cell::new('*', self.p.off, self.p.bg));
             self.y += 1;
             return;
         }
         // offset
         for i in 0..8u32 {
             let d = HEXD[((self.off >> (28 - 4 * i)) & 0xF) as usize] as char;
-            g.set(x0 + i as i32, y, Cell::new(d, HX_OFF, HX_BG));
+            g.set(x0 + i as i32, y, Cell::new(d, self.p.off, self.p.bg));
         }
         // czasem podświetlony fragment (jak trafienie wyszukiwania)
         let zero = self.buf[..n].iter().all(|&b| b == 0);
@@ -1144,17 +1259,17 @@ impl HexDump {
             (n, n)
         };
         let ax = x0 + 10 + 3 * n as i32 + i32::from(n > 8) + 1;
-        g.set(ax, y, Cell::new('|', HX_PIPE, HX_BG));
-        g.set(ax + 1 + n as i32, y, Cell::new('|', HX_PIPE, HX_BG));
+        g.set(ax, y, Cell::new('|', self.p.pipe, self.p.bg));
+        g.set(ax + 1 + n as i32, y, Cell::new('|', self.p.pipe, self.p.bg));
         for i in 0..n {
             let b = self.buf[i];
             let hl = i >= hs && i < he;
             let (fg, bg) = if hl {
-                (HX_HL_FG, HX_HL_BG)
+                (self.p.hl_fg, self.p.hl_bg)
             } else if b == 0 {
-                (HX_ZERO, HX_BG)
+                (self.p.zero, self.p.bg)
             } else {
-                (HX_HEX, HX_BG)
+                (self.p.hex, self.p.bg)
             };
             let hx = x0 + 10 + 3 * i as i32 + i32::from(i >= 8);
             g.set(hx, y, Cell::new(HEXD[(b >> 4) as usize] as char, fg, bg));
@@ -1163,8 +1278,8 @@ impl HexDump {
             if hl && i + 1 < he {
                 g.set(hx + 2, y, Cell::new(' ', bg, bg));
             }
-            let (c, afg) = if (0x20..0x7f).contains(&b) { (b as char, HX_ASC) } else { ('.', HX_DOT) };
-            g.set(ax + 1 + i as i32, y, Cell::new(c, if hl { HX_HL_FG } else { afg }, bg));
+            let (c, afg) = if (0x20..0x7f).contains(&b) { (b as char, self.p.asc) } else { ('.', self.p.dot) };
+            g.set(ax + 1 + i as i32, y, Cell::new(c, if hl { self.p.hl_fg } else { afg }, bg));
         }
         self.off = self.off.wrapping_add(n as u32);
         self.y += 1;
@@ -1172,7 +1287,16 @@ impl HexDump {
 }
 
 impl Effect for HexDump {
+    fn colors(&self) -> &'static [ColorSlot] {
+        HX_COLORS
+    }
+
+    fn set_colors(&mut self, colors: &[u32]) {
+        copy_colors(&mut self.col, colors);
+    }
+
     fn init(&mut self, g: &mut Grid, cx: &mut Ctx) {
+        self.p = HxPal::new(&self.col);
         let keep_n = |n: usize| Self::width(n) <= g.cols;
         self.n = [16, 8, 4, 2].into_iter().find(|&n| keep_n(n)).unwrap_or(1);
         self.cols = g.cols;
@@ -1183,7 +1307,7 @@ impl Effect for HexDump {
         self.seg = Seg::Header;
         self.left = (64 / self.n) as u32;
         self.acc = 0.0;
-        clear(g, HX_BG);
+        clear(g, self.p.bg);
         // ekran od razu zapełniony (bez przewijania)
         for _ in 0..g.rows.saturating_sub(1) {
             self.emit(g, &mut cx.rng);
@@ -1213,13 +1337,34 @@ impl Effect for HexDump {
 // Boot log (start systemu w stylu Linux / systemd)
 // ===========================================================================
 
-const BL_BG: u32 = 0x060708;
-const BL_TXT: u32 = 0xA7AEB5;
-const BL_KTXT: u32 = 0x8A929A;
-const BL_DIM: u32 = 0x545D66;
-const BL_OK: u32 = 0x4CB864;
-const BL_WARN: u32 = 0xCFAE4A;
-const BL_HI: u32 = 0x6EA4D4;
+const BL_COLORS: &[ColorSlot] = &[
+    ColorSlot { id: "text", name: "Tekst", default: 0xA7AEB5 },
+    ColorSlot { id: "ok", name: "Status OK", default: 0x4CB864 },
+    ColorSlot { id: "warn", name: "Status WARN", default: 0xCFAE4A },
+    ColorSlot { id: "accent", name: "Nazwa systemu", default: 0x6EA4D4 },
+    ColorSlot { id: "bg", name: "Tło", default: 0x060708 },
+];
+
+/// Kolory logu wyliczone ze slotów.
+#[derive(Clone, Copy, Default)]
+struct BlPal {
+    txt: u32,
+    /// komunikaty jądra – trochę ciemniejsze
+    ktxt: u32,
+    /// znaczniki czasu jądra
+    dim: u32,
+    ok: u32,
+    warn: u32,
+    hi: u32,
+    bg: u32,
+}
+
+impl BlPal {
+    fn new(c: &[u32; 5]) -> BlPal {
+        let bg = c[4];
+        BlPal { txt: c[0], ktxt: color::lerp(bg, c[0], 0.83), dim: color::lerp(bg, c[0], 0.52), ok: c[1], warn: c[2], hi: c[3], bg }
+    }
+}
 
 const BL_KERNEL: &[&str] = &[
     "Linux version 6.6.15-glyph (gcc 13.2.0, GNU ld 2.41) #1 SMP PREEMPT_DYNAMIC",
@@ -1310,6 +1455,8 @@ enum BlStage {
 }
 
 struct BootLog {
+    col: [u32; 5],
+    p: BlPal,
     cols: usize,
     rows: usize,
     x0: usize,
@@ -1333,6 +1480,8 @@ struct BootLog {
 impl BootLog {
     fn new() -> BootLog {
         BootLog {
+            col: slot_defaults(BL_COLORS),
+            p: BlPal::default(),
             cols: 0,
             rows: 0,
             x0: 0,
@@ -1355,7 +1504,7 @@ impl BootLog {
 
     fn put(&mut self, g: &mut Grid, c: char, fg: u32) {
         if self.x < self.w {
-            g.cells[self.y * self.cols + self.x0 + self.x] = Cell::new(c, fg, BL_BG);
+            g.cells[self.y * self.cols + self.x0 + self.x] = Cell::new(c, fg, self.p.bg);
         }
         self.x += 1;
     }
@@ -1364,7 +1513,7 @@ impl BootLog {
         self.y = y.min(self.rows - 1);
         self.x = 0;
         for c in s.chars() {
-            self.put(g, c, BL_TXT);
+            self.put(g, c, self.p.txt);
         }
     }
 
@@ -1373,12 +1522,12 @@ impl BootLog {
         self.y += 1;
         if self.y >= self.rows {
             self.y = self.rows - 1;
-            scroll_up(g, Cell::new(' ', BL_BG, BL_BG));
+            scroll_up(g, Cell::new(' ', self.p.bg, self.p.bg));
         }
     }
 
     fn restart(&mut self, g: &mut Grid) {
-        clear(g, BL_BG);
+        clear(g, self.p.bg);
         self.x = 0;
         self.y = 0;
         self.stage = BlStage::Kernel;
@@ -1408,8 +1557,8 @@ impl BootLog {
                     self.ktime += rng.range(0.002, 0.11);
                 }
                 let us = (self.ktime * 1e6) as u64;
-                let _ = write!(self.line.attr(BL_DIM), "[{:5}.{:06}] ", us / 1_000_000, us % 1_000_000);
-                self.line.add(BL_KTXT, s);
+                let _ = write!(self.line.attr(self.p.dim), "[{:5}.{:06}] ", us / 1_000_000, us % 1_000_000);
+                self.line.add(self.p.ktxt, s);
                 self.k += 1;
                 self.cps = 2500.0;
                 self.timer = rng.range(0.01, 0.12);
@@ -1417,7 +1566,7 @@ impl BootLog {
             BlStage::Welcome => {
                 // pusty wiersz, powitanie, pusty wiersz
                 if self.k == 1 {
-                    self.line.add(BL_TXT, "Welcome to ").add(BL_HI, "GlyphOS 1.0").add(BL_TXT, "!");
+                    self.line.add(self.p.txt, "Welcome to ").add(self.p.hi, "GlyphOS 1.0").add(self.p.txt, "!");
                 }
                 self.k += 1;
                 if self.k >= 3 {
@@ -1439,25 +1588,25 @@ impl BootLog {
                 self.timer = if rng.chance(0.15) { rng.range(0.3, 0.8) } else { rng.range(0.03, 0.22) };
                 if !self.started && rng.chance(0.06) {
                     // ostrzeżenie wtrącone między jednostki
-                    l.add(BL_TXT, "[").add(BL_WARN, " WARN ").add(BL_TXT, "] ").add(BL_TXT, rng.pick(BL_WARNS));
+                    l.add(self.p.txt, "[").add(self.p.warn, " WARN ").add(self.p.txt, "] ").add(self.p.txt, rng.pick(BL_WARNS));
                     self.timer = rng.range(0.2, 0.5);
                     return;
                 }
                 if !self.started && s.starts_with("Started ") && rng.chance(0.3) {
                     // "Starting X..." a chwilę później "[  OK  ] Started X."
                     let name = s.trim_start_matches("Started ").trim_end_matches('.');
-                    l.add(BL_TXT, "         Starting ").add(BL_TXT, name).add(BL_TXT, "...");
+                    l.add(self.p.txt, "         Starting ").add(self.p.txt, name).add(self.p.txt, "...");
                     self.started = true;
                     self.timer = rng.range(0.25, 0.9);
                     return;
                 }
-                l.add(BL_TXT, "[").add(BL_OK, "  OK  ").add(BL_TXT, "] ").add(BL_TXT, s);
+                l.add(self.p.txt, "[").add(self.p.ok, "  OK  ").add(self.p.txt, "] ").add(self.p.txt, s);
                 self.started = false;
                 self.k += 1;
             }
             BlStage::Pause => {
                 // czysty ekran z zachętą logowania; kursor mruga przez kilka sekund
-                clear(g, BL_BG);
+                clear(g, self.p.bg);
                 self.typing = false;
                 self.put_at(g, 1, "GlyphOS 1.0 glyphwall tty1");
                 self.put_at(g, 3, "glyphwall login: ");
@@ -1504,7 +1653,16 @@ impl BootLog {
 }
 
 impl Effect for BootLog {
+    fn colors(&self) -> &'static [ColorSlot] {
+        BL_COLORS
+    }
+
+    fn set_colors(&mut self, colors: &[u32]) {
+        copy_colors(&mut self.col, colors);
+    }
+
     fn init(&mut self, g: &mut Grid, _cx: &mut Ctx) {
+        self.p = BlPal::new(&self.col);
         self.cols = g.cols;
         self.rows = g.rows;
         (self.x0, self.w) = text_area(g.cols, 100);
@@ -1519,14 +1677,14 @@ impl Effect for BootLog {
         }
         if let Some((x, y)) = self.cursor.take() {
             if x < self.cols && y < self.rows {
-                g.cells[y * self.cols + x] = Cell::new(' ', BL_BG, BL_BG);
+                g.cells[y * self.cols + x] = Cell::new(' ', self.p.bg, self.p.bg);
             }
         }
         self.tick(g, &mut cx.rng, cx.dt);
         // migający kursor przy "login:"
         if self.stage == BlStage::Login && self.x < self.w && (cx.t * 1.6).fract() < 0.5 {
             let x = self.x0 + self.x;
-            g.cells[self.y * self.cols + x] = Cell::new('█', BL_KTXT, BL_BG);
+            g.cells[self.y * self.cols + x] = Cell::new('█', self.p.ktxt, self.p.bg);
             self.cursor = Some((x, self.y));
         }
     }

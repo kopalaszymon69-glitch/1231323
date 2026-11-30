@@ -1,5 +1,6 @@
 //! Tapety: Gadżety.
 
+use super::code::{copy_colors, slot_defaults};
 use super::*;
 use std::f32::consts::TAU;
 
@@ -135,9 +136,48 @@ fn seg_colon(g: &mut Grid, x: i32, y: i32, t: i32, l: i32, lit: bool, c: SegColo
 // Radar
 // ===========================================================================
 
-const RD_BG: u32 = 0x020503;
-const RD_FACE: u32 = 0x030B05;
-const RD_TEXT: u32 = 0x2A6A36;
+const RD_COLORS: &[ColorSlot] = &[
+    ColorSlot { id: "sweep", name: "Linia skanu", default: 0x176A2E },
+    ColorSlot { id: "echo", name: "Echa", default: 0xC4FCCE },
+    ColorSlot { id: "grid", name: "Siatka", default: 0x2E8040 },
+    ColorSlot { id: "text", name: "Napisy", default: 0x2A6A36 },
+    ColorSlot { id: "bg", name: "Tło", default: 0x020503 },
+];
+
+/// Kolory radaru wyliczone ze slotów.
+#[derive(Clone, Copy, Default)]
+struct RdPal {
+    bg: u32,
+    /// tarcza – tło z odrobiną koloru siatki
+    face: u32,
+    text: u32,
+    grid: u32,
+    /// wewnętrzne pierścienie i krzyż – przygaszona siatka
+    inner: u32,
+    cross: u32,
+    /// rozjaśnienie siatki w poświacie skanu
+    hi: u32,
+    /// echa od najsłabszego do najjaśniejszego
+    blip: [u32; 5],
+}
+
+impl RdPal {
+    fn new(c: &[u32; 5]) -> RdPal {
+        // c[0] (linia skanu) służy do poświaty – liczonej w `Radar::init`
+        let (echo, grid, text, bg) = (c[1], c[2], c[3], c[4]);
+        let face = color::lerp(bg, grid, 0.043);
+        RdPal {
+            bg,
+            face,
+            text,
+            grid,
+            inner: color::lerp(face, grid, 0.62),
+            cross: color::lerp(face, grid, 0.53),
+            hi: color::lerp(grid, echo, 0.6),
+            blip: [color::lerp(face, grid, 0.77), grid, color::lerp(grid, echo, 0.29), color::lerp(grid, echo, 0.68), echo],
+        }
+    }
+}
 /// Poziomy poświaty za linią skanu.
 const RD_GL: usize = 5;
 /// Szerokość poświaty (radiany).
@@ -170,6 +210,8 @@ struct Blip {
 }
 
 struct Radar {
+    col: [u32; 5],
+    p: RdPal,
     cols: usize,
     rows: usize,
     cx: f32,
@@ -186,6 +228,8 @@ struct Radar {
 impl Radar {
     fn new() -> Radar {
         Radar {
+            col: slot_defaults(RD_COLORS),
+            p: RdPal::default(),
             cols: 0,
             rows: 0,
             cx: 0.0,
@@ -195,7 +239,7 @@ impl Radar {
             map: Vec::new(),
             blips: [Blip::default(); RD_BLIPS],
             ang: 0.0,
-            glow_bg: [RD_FACE; RD_GL + 1],
+            glow_bg: [0; RD_GL + 1],
             shown: -1,
         }
     }
@@ -233,7 +277,17 @@ impl Radar {
 }
 
 impl Effect for Radar {
+    fn colors(&self) -> &'static [ColorSlot] {
+        RD_COLORS
+    }
+
+    fn set_colors(&mut self, colors: &[u32]) {
+        copy_colors(&mut self.col, colors);
+    }
+
     fn init(&mut self, g: &mut Grid, cx: &mut Ctx) {
+        self.p = RdPal::new(&self.col);
+        let pal = self.p;
         let (cols, rows) = (g.cols, g.rows);
         self.cols = cols;
         self.rows = rows;
@@ -242,17 +296,19 @@ impl Effect for Radar {
         self.rad = (cols as f32 / 2.0 - 6.0).min((rows as f32 / 2.0 - 1.5) * ASPECT).max(1.5);
         for l in 0..=RD_GL {
             let v = l as f32 / RD_GL as f32;
-            self.glow_bg[l] = gradient(&[(0.0, RD_FACE), (0.4, 0x062A12), (0.8, 0x0B451F), (1.0, 0x176A2E)], v);
+            let (face, sweep) = (pal.face, self.col[0]);
+            let stops = [(0.0, face), (0.4, color::lerp(face, sweep, 0.32)), (0.8, color::lerp(face, sweep, 0.61)), (1.0, sweep)];
+            self.glow_bg[l] = gradient(&stops, v);
         }
-        clear(g, RD_BG);
+        clear(g, pal.bg);
         // Tło tarczy: pierścienie i krzyż z kropek (rozmieszczonych równomiernie
         // na ekranie mimo prostokątnych komórek).
         let n = cols * rows;
-        let mut base = vec![Cell::new(' ', RD_FACE, RD_FACE); n];
+        let mut base = vec![Cell::new(' ', pal.face, pal.face); n];
         let mark = |x: f32, y: f32, ch: char, fg: u32, base: &mut Vec<Cell>| {
             let (x, y) = (x.round() as i32, y.round() as i32);
             if x >= 0 && y >= 0 && (x as usize) < cols && (y as usize) < rows {
-                base[y as usize * cols + x as usize] = Cell::new(ch, fg, RD_FACE);
+                base[y as usize * cols + x as usize] = Cell::new(ch, fg, pal.face);
             }
         };
         for (i, &fr) in [0.25f32, 0.5, 0.75, 1.0].iter().enumerate() {
@@ -263,18 +319,18 @@ impl Effect for Radar {
             let cnt = ((TAU * r / step).ceil() as usize).max(8);
             for j in 0..cnt {
                 let (x, y) = polar(self.cx, self.cy, j as f32 * TAU / cnt as f32, r);
-                mark(x, y, if outer { '•' } else { '·' }, if outer { 0x2E8040 } else { 0x1B5528 }, &mut base);
+                mark(x, y, if outer { '•' } else { '·' }, if outer { pal.grid } else { pal.inner }, &mut base);
             }
         }
         let mut d = 2.0;
         while d < self.rad - 1.0 {
             for a in [0.0, TAU / 4.0, TAU / 2.0, TAU * 0.75] {
                 let (x, y) = polar(self.cx, self.cy, a, d);
-                mark(x, y, '·', 0x16482A, &mut base);
+                mark(x, y, '·', pal.cross, &mut base);
             }
             d += 2.0;
         }
-        mark(self.cx, self.cy, '+', 0x2E8040, &mut base);
+        mark(self.cx, self.cy, '+', pal.grid, &mut base);
         // Komórki wewnątrz koła
         self.cells.clear();
         self.map = vec![-1; n];
@@ -293,12 +349,12 @@ impl Effect for Radar {
         // Namiary wokół tarczy
         let ry = self.rad / ASPECT;
         if rows >= 12 && cols >= 40 {
-            put_center(g, (self.cy - ry).round() as i32 - 1, "000", RD_TEXT, RD_BG);
-            put_center(g, (self.cy + ry).round() as i32 + 1, "180", RD_TEXT, RD_BG);
-            g.put_str((self.cx + self.rad).round() as i32 + 2, self.cy.round() as i32, "090", RD_TEXT, RD_BG);
-            g.put_str((self.cx - self.rad).round() as i32 - 4, self.cy.round() as i32, "270", RD_TEXT, RD_BG);
-            g.put_str(2, 1, "PPI   40 NM", RD_TEXT, RD_BG);
-            g.put_str(2, 2, "SWEEP  8 RPM", RD_TEXT, RD_BG);
+            put_center(g, (self.cy - ry).round() as i32 - 1, "000", pal.text, pal.bg);
+            put_center(g, (self.cy + ry).round() as i32 + 1, "180", pal.text, pal.bg);
+            g.put_str((self.cx + self.rad).round() as i32 + 2, self.cy.round() as i32, "090", pal.text, pal.bg);
+            g.put_str((self.cx - self.rad).round() as i32 - 4, self.cy.round() as i32, "270", pal.text, pal.bg);
+            g.put_str(2, 1, "PPI   40 NM", pal.text, pal.bg);
+            g.put_str(2, 2, "SWEEP  8 RPM", pal.text, pal.bg);
         }
         self.shown = -1;
         self.ang = 0.0;
@@ -364,13 +420,12 @@ impl Effect for Radar {
             }
             rc.lvl = l;
             let bg = self.glow_bg[l as usize];
-            let fg = if rc.base.ch == ' ' { bg } else { color::lerp(rc.base.fg, 0x7CE090, l as f32 / RD_GL as f32 * 0.6) };
+            let fg = if rc.base.ch == ' ' { bg } else { color::lerp(rc.base.fg, self.p.hi, l as f32 / RD_GL as f32 * 0.6) };
             g.cells[rc.k as usize] = Cell::new(rc.base.ch, fg, bg);
         }
 
         // 3. Echa na wierzchu.
         const BLIP_CH: [char; 5] = ['·', '•', '•', '●', '●'];
-        const BLIP_FG: [u32; 5] = [0x1E6A2C, 0x2E9440, 0x4CC060, 0x86EC9C, 0xC4FCCE];
         for b in &self.blips {
             if b.ri < 0 {
                 continue;
@@ -380,16 +435,16 @@ impl Effect for Radar {
             let l = ((v * 5.0).ceil() as usize).clamp(1, 5) - 1;
             let k = self.cells[b.ri as usize].k as usize;
             let bg = g.cells[k].bg;
-            g.cells[k] = Cell::new(BLIP_CH[l], BLIP_FG[l], bg);
+            g.cells[k] = Cell::new(BLIP_CH[l], self.p.blip[l], bg);
         }
 
         // Licznik śledzonych ech (zmienia się rzadko).
         if visible != self.shown && self.rows >= 12 && self.cols >= 40 {
             self.shown = visible;
             let y = self.rows as i32 - 2;
-            g.put_str(2, y, "TRK ", RD_TEXT, RD_BG);
-            g.set(6, y, Cell::new((b'0' + (visible / 10) as u8) as char, RD_TEXT, RD_BG));
-            g.set(7, y, Cell::new((b'0' + (visible % 10) as u8) as char, RD_TEXT, RD_BG));
+            g.put_str(2, y, "TRK ", self.p.text, self.p.bg);
+            g.set(6, y, Cell::new((b'0' + (visible / 10) as u8) as char, self.p.text, self.p.bg));
+            g.set(7, y, Cell::new((b'0' + (visible % 10) as u8) as char, self.p.text, self.p.bg));
         }
     }
 }
@@ -398,14 +453,58 @@ impl Effect for Radar {
 // EKG
 // ===========================================================================
 
-const EK_BG: u32 = 0x020604;
-const EK_GRID: u32 = 0x0C2414;
-const EK_TRACE: u32 = 0x34B454;
-const EK_HEAD: u32 = 0xB4FCC4;
-const EK_DIM: u32 = 0x24683A;
-const EK_SPO2: u32 = 0x4AA8B8;
+const EK_COLORS: &[ColorSlot] = &[
+    ColorSlot { id: "trace", name: "Ślad EKG", default: 0x34B454 },
+    ColorSlot { id: "head", name: "Głowica", default: 0xB4FCC4 },
+    ColorSlot { id: "grid", name: "Siatka", default: 0x0C2414 },
+    ColorSlot { id: "spo2", name: "Odczyt SpO2", default: 0x4AA8B8 },
+    ColorSlot { id: "bg", name: "Tło", default: 0x020604 },
+];
 /// Ile kolumn za głowicą jeszcze się rozjaśnia.
 const EK_TRAIL: usize = 8;
+
+/// Kolory monitora wyliczone ze slotów.
+#[derive(Clone, Copy, Default)]
+struct EkPal {
+    trace: u32,
+    head: u32,
+    grid: u32,
+    spo2: u32,
+    bg: u32,
+    /// opisy (HR, bpm, NIBP)
+    dim: u32,
+    /// linia oddzielająca panel
+    sep: u32,
+    /// wygaszone segmenty cyfr HR i SpO2
+    ghost: u32,
+    spo2_ghost: u32,
+    spo2_label: u32,
+    /// poświata za głowicą: od głowicy do koloru śladu
+    trail: [u32; EK_TRAIL + 1],
+}
+
+impl EkPal {
+    fn new(c: &[u32; 5]) -> EkPal {
+        let (trace, head, grid, spo2, bg) = (c[0], c[1], c[2], c[3], c[4]);
+        let mut trail = [trace; EK_TRAIL + 1];
+        for (a, t) in trail.iter_mut().enumerate() {
+            *t = color::lerp(head, trace, a as f32 / EK_TRAIL as f32);
+        }
+        EkPal {
+            trace,
+            head,
+            grid,
+            spo2,
+            bg,
+            dim: color::lerp(bg, trace, 0.59),
+            sep: color::lerp(grid, trace, 0.045),
+            ghost: color::lerp(bg, trace, 0.082),
+            spo2_ghost: color::lerp(bg, spo2, 0.096),
+            spo2_label: color::lerp(bg, spo2, 0.615),
+            trail,
+        }
+    }
+}
 
 /// Cyfry panelu (grubość, długość segmentu) i szerokość panelu.
 fn ekg_panel(rows: usize) -> (i32, i32, usize) {
@@ -424,6 +523,8 @@ fn ecg(p: f32) -> f32 {
 }
 
 struct Ekg {
+    col: [u32; 5],
+    p: EkPal,
     cols: usize,
     rows: usize,
     /// Szerokość obszaru wykresu (reszta to panel z odczytami).
@@ -452,6 +553,8 @@ struct Ekg {
 impl Ekg {
     fn new() -> Ekg {
         Ekg {
+            col: slot_defaults(EK_COLORS),
+            p: EkPal::default(),
             cols: 0,
             rows: 0,
             tw: 0,
@@ -470,14 +573,6 @@ impl Ekg {
             shown: (-1, -1),
             span: Vec::new(),
             bgc: Vec::new(),
-        }
-    }
-
-    fn trail_color(age: usize) -> u32 {
-        if age >= EK_TRAIL {
-            EK_TRACE
-        } else {
-            color::lerp(EK_HEAD, EK_TRACE, age as f32 / EK_TRAIL as f32)
         }
     }
 
@@ -525,7 +620,7 @@ impl Ekg {
         // ślad z linii ramkowych: ─ poziomo, │ ┌ ┐ └ ┘ przy zmianie wysokości
         let put = |yy: i32, ch: char, g: &mut Grid| {
             let k = yy as usize * self.cols + c;
-            g.cells[k] = Cell::new(ch, EK_HEAD, self.bgc[k].bg);
+            g.cells[k] = Cell::new(ch, self.p.head, self.bgc[k].bg);
         };
         if y == py {
             put(y, '─', g);
@@ -546,7 +641,7 @@ impl Ekg {
         // poświata gaśnie za głowicą
         for age in 1..=EK_TRAIL.min(tw - 1) {
             let cc = (c + tw - age) % tw;
-            self.recolor(g, cc, Self::trail_color(age));
+            self.recolor(g, cc, self.p.trail[age.min(EK_TRAIL)]);
         }
         self.py = y;
         self.done += 1;
@@ -562,19 +657,19 @@ impl Ekg {
         if self.tw >= self.cols {
             // brak miejsca na panel – mały napis w rogu
             let x = self.cols as i32 - 7;
-            g.put_str(x, 0, "HR", EK_DIM, EK_BG);
-            g.set(x + 3, 0, Cell::new(if hr >= 100 { '1' } else { ' ' }, EK_TRACE, EK_BG));
-            g.set(x + 4, 0, Cell::new((b'0' + (hr / 10 % 10) as u8) as char, EK_TRACE, EK_BG));
-            g.set(x + 5, 0, Cell::new((b'0' + (hr % 10) as u8) as char, EK_TRACE, EK_BG));
+            g.put_str(x, 0, "HR", self.p.dim, self.p.bg);
+            g.set(x + 3, 0, Cell::new(if hr >= 100 { '1' } else { ' ' }, self.p.trace, self.p.bg));
+            g.set(x + 4, 0, Cell::new((b'0' + (hr / 10 % 10) as u8) as char, self.p.trace, self.p.bg));
+            g.set(x + 5, 0, Cell::new((b'0' + (hr % 10) as u8) as char, self.p.trace, self.p.bg));
             return;
         }
         let x = self.tw as i32 + 3;
-        let c = SegColors { on: EK_TRACE, ghost: 0x061509, bg: EK_BG };
+        let c = SegColors { on: self.p.trace, ghost: self.p.ghost, bg: self.p.bg };
         let (t, l, _) = ekg_panel(self.rows);
         let (w, h) = seg_size(t, l);
         let y0 = 2;
-        g.put_str(x, y0, "HR", EK_DIM, EK_BG);
-        g.put_str(x + 3 * (w + 1) - 3, y0, "bpm", EK_DIM, EK_BG);
+        g.put_str(x, y0, "HR", self.p.dim, self.p.bg);
+        g.put_str(x + 3 * (w + 1) - 3, y0, "bpm", self.p.dim, self.p.bg);
         let digits = [hr / 100 % 10, hr / 10 % 10, hr % 10];
         for (i, &d) in digits.iter().enumerate() {
             let cc = if i == 0 && d == 0 { SegColors { on: c.ghost, ..c } } else { c };
@@ -582,24 +677,33 @@ impl Ekg {
         }
         let y1 = y0 + h + 3;
         if y1 + h + 1 < self.rows as i32 {
-            let c2 = SegColors { on: EK_SPO2, ghost: 0x05121A, bg: EK_BG };
-            g.put_str(x, y1, "SpO2", 0x2A6A74, EK_BG);
-            g.put_str(x + 3 * (w + 1) - 1, y1, "%", 0x2A6A74, EK_BG);
+            let c2 = SegColors { on: self.p.spo2, ghost: self.p.spo2_ghost, bg: self.p.bg };
+            g.put_str(x, y1, "SpO2", self.p.spo2_label, self.p.bg);
+            g.put_str(x + 3 * (w + 1) - 1, y1, "%", self.p.spo2_label, self.p.bg);
             let s = self.spo2;
             for (i, d) in [s / 10 % 10, s % 10].into_iter().enumerate() {
                 seg_digit(g, x + (i as i32 + 1) * (w + 1), y1 + 1, d as u8, t, l, c2);
             }
             let y2 = y1 + h + 3;
             if y2 < self.rows as i32 - 1 {
-                g.put_str(x, y2, "NIBP", EK_DIM, EK_BG);
-                g.put_str(x, y2 + 1, "118/76", EK_TRACE, EK_BG);
+                g.put_str(x, y2, "NIBP", self.p.dim, self.p.bg);
+                g.put_str(x, y2 + 1, "118/76", self.p.trace, self.p.bg);
             }
         }
     }
 }
 
 impl Effect for Ekg {
+    fn colors(&self) -> &'static [ColorSlot] {
+        EK_COLORS
+    }
+
+    fn set_colors(&mut self, colors: &[u32]) {
+        copy_colors(&mut self.col, colors);
+    }
+
     fn init(&mut self, g: &mut Grid, cx: &mut Ctx) {
+        self.p = EkPal::new(&self.col);
         let (cols, rows) = (g.cols, g.rows);
         self.cols = cols;
         self.rows = rows;
@@ -622,16 +726,16 @@ impl Effect for Ekg {
         self.shown = (-1, -1);
         self.span = vec![(1, 0); self.tw];
         // tło: delikatna siatka z kropek, panel oddzielony linią
-        self.bgc = vec![Cell::new(' ', EK_BG, EK_BG); cols * rows];
+        self.bgc = vec![Cell::new(' ', self.p.bg, self.p.bg); cols * rows];
         for y in 0..rows {
             for x in 0..cols {
                 let k = y * cols + x;
                 if x < self.tw {
                     if x % 6 == 3 && y % 3 == 1 {
-                        self.bgc[k] = Cell::new('·', EK_GRID, EK_BG);
+                        self.bgc[k] = Cell::new('·', self.p.grid, self.p.bg);
                     }
                 } else if x == self.tw {
-                    self.bgc[k] = Cell::new('│', 0x0E2A18, EK_BG);
+                    self.bgc[k] = Cell::new('│', self.p.sep, self.p.bg);
                 }
             }
         }
@@ -670,11 +774,18 @@ impl Effect for Ekg {
 // Zegar cyfrowy
 // ===========================================================================
 
-const DC_BG: u32 = 0x06080A;
-const DC_MAIN: SegColors = SegColors { on: 0x86B2C0, ghost: 0x0B1115, bg: DC_BG };
-const DC_SEC: SegColors = SegColors { on: 0x587E8A, ghost: 0x090E11, bg: DC_BG };
+const DC_COLORS: &[ColorSlot] = &[
+    ColorSlot { id: "digits", name: "Cyfry", default: 0x86B2C0 },
+    ColorSlot { id: "seconds", name: "Sekundy", default: 0x587E8A },
+    ColorSlot { id: "ghost", name: "Wygaszone segmenty", default: 0x0B1115 },
+    ColorSlot { id: "bg", name: "Tło", default: 0x06080A },
+];
 
 struct DigiClock {
+    col: [u32; 4],
+    /// kolory cyfr głównych i sekund
+    main: SegColors,
+    sec: SegColors,
     key: i64,
     /// Grubość i długość segmentu cyfr głównych (0 = tryb tekstowy).
     t: i32,
@@ -692,18 +803,47 @@ struct DigiClock {
 
 impl DigiClock {
     fn new() -> DigiClock {
-        DigiClock { key: -1, t: 0, l: 0, ts: 0, ls: 0, x: 0, y: 0, gap: 0, sp: 0, sy: 0, cols: 0, rows: 0 }
+        let blank = SegColors { on: 0, ghost: 0, bg: 0 };
+        DigiClock {
+            col: slot_defaults(DC_COLORS),
+            main: blank,
+            sec: blank,
+            key: -1,
+            t: 0,
+            l: 0,
+            ts: 0,
+            ls: 0,
+            x: 0,
+            y: 0,
+            gap: 0,
+            sp: 0,
+            sy: 0,
+            cols: 0,
+            rows: 0,
+        }
     }
 }
 
 impl Effect for DigiClock {
+    fn colors(&self) -> &'static [ColorSlot] {
+        DC_COLORS
+    }
+
+    fn set_colors(&mut self, colors: &[u32]) {
+        copy_colors(&mut self.col, colors);
+    }
+
     fn init(&mut self, g: &mut Grid, _cx: &mut Ctx) {
+        let [digits, seconds, ghost, bg] = self.col;
+        self.main = SegColors { on: digits, ghost, bg };
+        // wygaszone segmenty sekund – jeszcze ciemniejsze
+        self.sec = SegColors { on: seconds, ghost: color::lerp(bg, ghost, 0.64), bg };
         self.cols = g.cols;
         self.rows = g.rows;
         self.key = -1;
         self.t = 0;
         let (cols, rows) = (g.cols as i32, g.rows as i32);
-        clear(g, DC_BG);
+        clear(g, self.main.bg);
         // największe cyfry, które zmieszczą się w ok. połowie szerokości
         for t in (1..=24).rev() {
             let l = 3 * t;
@@ -756,7 +896,7 @@ impl Effect for DigiClock {
                 buf[5] = b':';
             }
             let text = std::str::from_utf8(&buf).unwrap_or("");
-            put_center(g, g.rows as i32 / 2, text, DC_MAIN.on, DC_BG);
+            put_center(g, g.rows as i32 / 2, text, self.main.on, self.main.bg);
             return;
         }
         let (t, l) = (self.t, self.l);
@@ -764,11 +904,11 @@ impl Effect for DigiClock {
         let mut x = self.x;
         let digits = [h / 10, h % 10, m / 10, m % 10];
         for (i, &d) in digits.iter().enumerate() {
-            seg_digit(g, x, self.y, d as u8, t, l, DC_MAIN);
+            seg_digit(g, x, self.y, d as u8, t, l, self.main);
             x += w;
             if i == 1 {
                 x += self.sp;
-                seg_colon(g, x, self.y, t, l, lit, DC_MAIN);
+                seg_colon(g, x, self.y, t, l, lit, self.main);
                 x += t + self.sp;
             } else if i != 3 {
                 x += self.gap;
@@ -778,8 +918,8 @@ impl Effect for DigiClock {
         let (ws, _) = seg_size(self.ts, self.ls);
         let gs = self.ts + 1;
         let sx = (g.cols as i32 - (2 * ws + gs)) / 2;
-        seg_digit(g, sx, self.sy, (s / 10) as u8, self.ts, self.ls, DC_SEC);
-        seg_digit(g, sx + ws + gs, self.sy, (s % 10) as u8, self.ts, self.ls, DC_SEC);
+        seg_digit(g, sx, self.sy, (s / 10) as u8, self.ts, self.ls, self.sec);
+        seg_digit(g, sx + ws + gs, self.sy, (s % 10) as u8, self.ts, self.ls, self.sec);
     }
 }
 
@@ -787,15 +927,18 @@ impl Effect for DigiClock {
 // Zegar analogowy
 // ===========================================================================
 
-const AC_BG: u32 = 0x060708;
-const AC_TICK: u32 = 0x3C434C;
-const AC_HOUR_TICK: u32 = 0x7C858F;
-const AC_NUM: u32 = 0x9EA6AE;
-const AC_HOUR: u32 = 0xB0A792;
-const AC_MIN: u32 = 0x9DB2C4;
-const AC_SEC: u32 = 0xCC6656;
+const AC_COLORS: &[ColorSlot] = &[
+    ColorSlot { id: "hour", name: "Wskazówka godzinowa", default: 0xB0A792 },
+    ColorSlot { id: "minute", name: "Wskazówka minutowa", default: 0x9DB2C4 },
+    ColorSlot { id: "second", name: "Wskazówka sekundowa", default: 0xCC6656 },
+    ColorSlot { id: "face", name: "Cyfry i kreski", default: 0x9EA6AE },
+    ColorSlot { id: "bg", name: "Tło", default: 0x060708 },
+];
 
 struct Analog {
+    col: [u32; 5],
+    /// środek tarczy – rozjaśniony kolor wskazówki godzinowej
+    center: u32,
     cols: usize,
     rows: usize,
     cx: f32,
@@ -808,7 +951,18 @@ struct Analog {
 
 impl Analog {
     fn new() -> Analog {
-        Analog { cols: 0, rows: 0, cx: 0.0, cy: 0.0, r: 1.0, base: Vec::new(), prev: Vec::new(), cur: Vec::new() }
+        Analog {
+            col: slot_defaults(AC_COLORS),
+            center: 0,
+            cols: 0,
+            rows: 0,
+            cx: 0.0,
+            cy: 0.0,
+            r: 1.0,
+            base: Vec::new(),
+            prev: Vec::new(),
+            cur: Vec::new(),
+        }
     }
 
     /// Jeden "piksel" (1 kolumna × pół wiersza) w kolorze `fg`; druga połówka
@@ -897,7 +1051,19 @@ impl Analog {
 }
 
 impl Effect for Analog {
+    fn colors(&self) -> &'static [ColorSlot] {
+        AC_COLORS
+    }
+
+    fn set_colors(&mut self, colors: &[u32]) {
+        copy_colors(&mut self.col, colors);
+    }
+
     fn init(&mut self, g: &mut Grid, _cx: &mut Ctx) {
+        let [hour, _, _, face, bg] = self.col;
+        // kreski godzinowe jaśniejsze, minutowe ciemniejsze od cyfr
+        let (hour_tick, tick) = (color::lerp(bg, face, 0.795), color::lerp(bg, face, 0.38));
+        self.center = color::scale(hour, 1.18);
         let (cols, rows) = (g.cols, g.rows);
         self.cols = cols;
         self.rows = rows;
@@ -905,7 +1071,7 @@ impl Effect for Analog {
         self.cy = (rows as f32 - 1.0) / 2.0;
         self.r = (cols as f32 / 2.0 - 2.0).min((rows as f32 / 2.0 - 1.0) * ASPECT).max(2.0);
         let n = cols * rows;
-        self.base = vec![Cell::new(' ', AC_BG, AC_BG); n];
+        self.base = vec![Cell::new(' ', bg, bg); n];
         let put = |x: f32, y: f32, ch: char, fg: u32, base: &mut Vec<Cell>| {
             let (x, y) = (x.round() as i32, y.round() as i32);
             if x >= 0 && y >= 0 && (x as usize) < cols && (y as usize) < rows {
@@ -917,9 +1083,9 @@ impl Effect for Analog {
         for i in 0..60 {
             let (x, y) = polar(self.cx, self.cy, i as f32 * TAU / 60.0, self.r * 0.95);
             if i % 5 == 0 {
-                put(x, y, '●', AC_HOUR_TICK, &mut self.base);
+                put(x, y, '●', hour_tick, &mut self.base);
             } else if self.r >= 12.0 {
-                put(x, y, '·', AC_TICK, &mut self.base);
+                put(x, y, '·', tick, &mut self.base);
             }
         }
         // cyfry 12, 3, 6, 9
@@ -928,7 +1094,7 @@ impl Effect for Analog {
                 let (x, y) = polar(self.cx, self.cy, i as f32 * TAU / 12.0, self.r * 0.80);
                 let x0 = x - (s.len() as f32 - 1.0) / 2.0;
                 for (j, ch) in s.chars().enumerate() {
-                    put(x0 + j as f32, y, ch, AC_NUM, &mut self.base);
+                    put(x0 + j as f32, y, ch, face, &mut self.base);
                 }
             }
         }
@@ -954,13 +1120,13 @@ impl Effect for Analog {
         self.cur.clear();
         let r = self.r;
         let (ah, am, asec) = (hour * TAU, min * TAU, sec * TAU);
-        self.hand_px(g, ah, r * 0.52, true, AC_HOUR);
-        self.hand_px(g, am, r * 0.80, false, AC_MIN);
-        self.hand(g, asec, r * 0.86, r * 0.14, '·', AC_SEC);
+        self.hand_px(g, ah, r * 0.52, true, self.col[0]);
+        self.hand_px(g, am, r * 0.80, false, self.col[1]);
+        self.hand(g, asec, r * 0.86, r * 0.14, '·', self.col[2]);
         let (x, y) = (self.cx.round() as i32, self.cy.round() as i32);
         if x >= 0 && y >= 0 && (x as usize) < self.cols && (y as usize) < self.rows {
             let k = y as usize * self.cols + x as usize;
-            g.cells[k] = Cell::new('●', 0xD0C8B6, self.base[k].bg);
+            g.cells[k] = Cell::new('●', self.center, self.base[k].bg);
             if self.cur.len() < self.cur.capacity() {
                 self.cur.push(k as u32);
             }
@@ -973,12 +1139,21 @@ impl Effect for Analog {
 // Equalizer
 // ===========================================================================
 
-const EQ_BG: u32 = 0x050607;
-const EQ_PEAK: u32 = 0xC4CCD4;
-const EQ_LABEL: u32 = 0x3A424A;
+const EQ_COLORS: &[ColorSlot] = &[
+    ColorSlot { id: "low", name: "Dół słupków", default: 0x2C9A4E },
+    ColorSlot { id: "mid", name: "Środek słupków", default: 0xC4A63A },
+    ColorSlot { id: "high", name: "Góra słupków", default: 0xBE4636 },
+    ColorSlot { id: "peak", name: "Szczyty", default: 0xC4CCD4 },
+    ColorSlot { id: "labels", name: "Napisy", default: 0x3A424A },
+    ColorSlot { id: "bg", name: "Tło", default: 0x050607 },
+];
+const EQ_PEAK: usize = 3;
+const EQ_LABEL: usize = 4;
+const EQ_BG: usize = 5;
 const EQ_BANDS: usize = 32;
 
 struct Equalizer {
+    col: [u32; 6],
     cols: usize,
     rows: usize,
     nb: usize,
@@ -1000,6 +1175,7 @@ struct Equalizer {
 impl Equalizer {
     fn new() -> Equalizer {
         Equalizer {
+            col: slot_defaults(EQ_COLORS),
             cols: 0,
             rows: 0,
             nb: 0,
@@ -1025,26 +1201,34 @@ impl Equalizer {
             Cell::new('█', c, c)
         } else if lo < h {
             if p == hi {
-                Cell::new('▀', EQ_PEAK, c)
+                Cell::new('▀', self.col[EQ_PEAK], c)
             } else {
-                Cell::new('▄', c, EQ_BG)
+                Cell::new('▄', c, self.col[EQ_BG])
             }
         } else if p == lo {
-            Cell::new('▄', EQ_PEAK, EQ_BG)
+            Cell::new('▄', self.col[EQ_PEAK], self.col[EQ_BG])
         } else if p == hi {
-            Cell::new('▀', EQ_PEAK, EQ_BG)
+            Cell::new('▀', self.col[EQ_PEAK], self.col[EQ_BG])
         } else {
-            Cell::new(' ', EQ_BG, EQ_BG)
+            Cell::new(' ', self.col[EQ_BG], self.col[EQ_BG])
         }
     }
 }
 
 impl Effect for Equalizer {
+    fn colors(&self) -> &'static [ColorSlot] {
+        EQ_COLORS
+    }
+
+    fn set_colors(&mut self, colors: &[u32]) {
+        copy_colors(&mut self.col, colors);
+    }
+
     fn init(&mut self, g: &mut Grid, _cx: &mut Ctx) {
         let (cols, rows) = (g.cols, g.rows);
         self.cols = cols;
         self.rows = rows;
-        clear(g, EQ_BG);
+        clear(g, self.col[EQ_BG]);
         let usable = (cols as f32 * 0.8) as usize;
         let mut nb = EQ_BANDS;
         let mut slot = usable / nb;
@@ -1063,7 +1247,8 @@ impl Effect for Equalizer {
         self.rowc = (0..self.hr)
             .map(|i| {
                 let f = i as f32 / (self.hr.max(2) - 1) as f32;
-                gradient(&[(0.0, 0x2C9A4E), (0.5, 0x7FB044), (0.72, 0xC4A63A), (1.0, 0xBE4636)], f)
+                let [low, mid, high, ..] = self.col;
+                gradient(&[(0.0, low), (0.5, color::lerp(low, mid, 0.553)), (0.72, mid), (1.0, high)], f)
             })
             .collect();
         self.val = vec![0.0; nb];
@@ -1075,7 +1260,11 @@ impl Effect for Equalizer {
             // linia bazowa i częstotliwości pod słupkami
             let w = nb * slot - (slot - self.bw);
             for x in 0..w {
-                g.set((self.x0 + x) as i32, (self.yb + 1) as i32, Cell::new('─', 0x1C2126, EQ_BG));
+                g.set(
+                    (self.x0 + x) as i32,
+                    (self.yb + 1) as i32,
+                    Cell::new('─', color::lerp(self.col[EQ_BG], self.col[EQ_LABEL], 0.45), self.col[EQ_BG]),
+                );
             }
             let lab = [
                 (31.0, "31"),
@@ -1096,7 +1285,7 @@ impl Effect for Equalizer {
                 }
                 let bi = ((f / 31.25f32).log2() / 9.0 * (nb - 1) as f32).round() as usize;
                 let x = (self.x0 + bi.min(nb - 1) * slot + self.bw / 2) as i32 - s.len() as i32 / 2;
-                g.put_str(x, (self.yb + 2) as i32, s, EQ_LABEL, EQ_BG);
+                g.put_str(x, (self.yb + 2) as i32, s, self.col[EQ_LABEL], self.col[EQ_BG]);
             }
         }
     }
