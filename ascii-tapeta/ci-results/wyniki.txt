@@ -1,0 +1,9 @@
+System: Microsoft Windows Server 2025 Datacenter 10.0.26100.0
+Ekran: {X=0,Y=0,Width=1024,Height=768}
+Explorer działa: True
+Tapeta przed: C:\Windows\web\wallpaper\Windows\img0.jpg
+Tapeta po starcie: C:\Users\runneradmin\AppData\Roaming\Microsoft\Windows\Themes\TranscodedWallpaper
+Tapeta po wczytaniu JPG: C:\Users\runneradmin\AppData\Local\AsciiTapeta\tapeta_1796057524851_monitor1.png
+Tapeta po wczytaniu TXT: C:\Users\runneradmin\AppData\Local\AsciiTapeta\tapeta_1796057535024_monitor1.png
+Proces po wyjściu działa: False
+Tapeta po wyjściu: C:\Windows\web\wallpaper\Windows\img0.jpg
