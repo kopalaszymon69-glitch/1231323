@@ -1,10 +1,10 @@
-[1796057664] Start, wersja 0.1.0
-[1796057664] Kopia zapasowa tapety: WallpaperBackup { position: 4, bg_colorref: 0, spi_path: "C:\\Windows\\web\\wallpaper\\Windows\\img0.jpg", monitors: [MonitorBackup { id: "\\\\?\\DISPLAY#MSH062E#5&1a097cd8&0&UID5527112#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}", path: "C:\\Windows\\web\\wallpaper\\Windows\\img0.jpg", copy: "C:\\Users\\runneradmin\\AppData\\Local\\AsciiTapeta\\kopia_tapety\\monitor1.jpg" }], slideshow_folder: None }
-[1796057664] Tapeta ustawiona w 132 ms
-[1796057738] Polecenie: OpenFile("D:\\a\\1231323\\1231323\\ascii-tapeta\\ci\\krajobraz.jpg")
-[1796057738] Tapeta ustawiona w 26 ms
-[1796057748] Polecenie: OpenFile("D:\\a\\1231323\\1231323\\ascii-tapeta\\ci\\napis.txt")
-[1796057748] Tapeta ustawiona w 12 ms
-[1796057789] Polecenie: Exit
-[1796057789] Przywracanie tapety użytkownika
-[1796057789] Koniec
+[1796057847] Start, wersja 0.1.0
+[1796057847] Kopia zapasowa tapety: WallpaperBackup { position: 4, bg_colorref: 0, spi_path: "C:\\Windows\\web\\wallpaper\\Windows\\img0.jpg", monitors: [MonitorBackup { id: "\\\\?\\DISPLAY#MSH062E#5&1a097cd8&0&UID5527112#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}", path: "C:\\Windows\\web\\wallpaper\\Windows\\img0.jpg", copy: "C:\\Users\\runneradmin\\AppData\\Local\\AsciiTapeta\\kopia_tapety\\monitor1.jpg" }], slideshow_folder: None }
+[1796057847] Tapeta ustawiona w 117 ms
+[1796057921] Polecenie: OpenFile("D:\\a\\1231323\\1231323\\ascii-tapeta\\ci\\krajobraz.jpg")
+[1796057921] Tapeta ustawiona w 17 ms
+[1796057931] Polecenie: OpenFile("D:\\a\\1231323\\1231323\\ascii-tapeta\\ci\\napis.txt")
+[1796057931] Tapeta ustawiona w 6 ms
+[1796058002] Polecenie: Exit
+[1796058002] Przywracanie tapety użytkownika
+[1796058002] Koniec
