@@ -8,6 +8,7 @@ pub mod color;
 pub mod config;
 pub mod convert;
 pub mod decode;
+pub mod effects;
 pub mod grid;
 pub mod raster;
 pub mod render;
