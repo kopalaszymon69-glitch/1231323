@@ -22,6 +22,7 @@ public static class W {
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string c, string t);
   [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] public static extern void mouse_event(uint f, int x, int y, uint d, IntPtr e);
 }
 "@
 
@@ -72,7 +73,7 @@ Shot "1_powitanie_animowane"
 Measure-App "Ekran powitalny (animowany kursor)" 20
 
 # 2. Wbudowane tapety animowane
-$list = if ($Effects) { $Effects -split ',' } else { @('matrix') }
+$list = if ($Effects) { $Effects -split ',' } else { @('matrix', 'radar', 'synthwave') }
 $i = 0
 foreach ($e in $list) {
   Stop-App
@@ -109,6 +110,34 @@ Start-Process $exe -ArgumentList "`"$root\ci\pilka.gif`""
 Start-Sleep 10
 Shot "5_gif"
 Measure-App "Animowany GIF" 15
+
+# 5b. Przyciski na pulpicie: następna tapeta, kolory
+function Click-Btn($name) {
+  $line = Get-Content "$env:LOCALAPPDATA\Glyphwall\Glyphwall.log" | Select-String "Przyciski:" | Select-Object -Last 1
+  if (-not $line) { Log "Brak informacji o przyciskach"; return }
+  $m = [regex]::Match($line.Line, "$name=(\d+),(\d+)")
+  if (-not $m.Success) { Log "Nie znaleziono przycisku $name"; return }
+  [W]::SetCursorPos([int]$m.Groups[1].Value, [int]$m.Groups[2].Value) | Out-Null
+  Start-Sleep -Milliseconds 300
+  [W]::mouse_event(0x0002, 0, 0, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 80
+  [W]::mouse_event(0x0004, 0, 0, 0, [IntPtr]::Zero)
+}
+Stop-App
+Set-Cfg @{ source = @{ type = 'builtin'; id = 'matrix' } }
+Start-App
+Log ((Get-Content "$env:LOCALAPPDATA\Glyphwall\Glyphwall.log" | Select-String "Przyciski:" | Select-Object -Last 1).Line)
+Click-Btn "Next"
+Start-Sleep 4
+Shot "5b_przycisk_nastepna"
+Click-Btn "Next"
+Start-Sleep 4
+Shot "5c_przycisk_nastepna2"
+Log "Tapeta po 2× Następna: $((Get-Content $cfgPath -Raw | ConvertFrom-Json).source.id)"
+Click-Btn "Colors"
+Start-Sleep 3
+Shot "5d_okno_kolorow"
+[System.Windows.Forms.SendKeys]::SendWait("%{F4}")
+Start-Sleep 1
 
 # 6. Menu w zasobniku
 $h = [W]::FindWindow("GlyphwallMain", [NullString]::Value)

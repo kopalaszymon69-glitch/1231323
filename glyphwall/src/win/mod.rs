@@ -2,6 +2,7 @@
 
 mod anim;
 mod app;
+mod colors;
 mod desktop;
 mod pause;
 mod glyphs;
@@ -9,6 +10,7 @@ mod render;
 mod tray;
 mod util;
 mod wallpaper;
+mod widget;
 
 use crate::config::{Config, Paths, Source};
 use util::{env_dir, exe_dir, log, wide};

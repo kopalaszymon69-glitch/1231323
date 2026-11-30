@@ -28,6 +28,7 @@ const BAND: usize = 8;
 pub struct Surface {
     pub hwnd: HWND,
     pub monitor_id: String,
+    pub source: Source,
     pub rect: RECT,
     runner: Runner,
     atlas: Atlas,
@@ -228,6 +229,7 @@ impl Animator {
             let mut s = Surface {
                 hwnd,
                 monitor_id: id,
+                source: src.clone(),
                 rect,
                 ox: (w - (cols * atlas.cw) as i32) / 2,
                 oy: (h - (rows * atlas.ch) as i32) / 2,
@@ -288,6 +290,20 @@ impl Animator {
             true
         } else {
             false
+        }
+    }
+
+    /// Nowe kolory tapety `effect_id` – przerysowanie bez tworzenia okien od nowa.
+    pub fn recolor(&mut self, effect_id: &str, colors: &[u32]) {
+        for s in self.surfaces.iter_mut() {
+            if matches!(&s.source, Source::Builtin { id } if id == effect_id) {
+                s.runner.recolor(colors);
+                s.shown = s.runner.grid.clone();
+                s.margin = crate::render::margin_color(&s.shown, 0);
+                unsafe {
+                    let _ = InvalidateRect(Some(s.hwnd), None, false);
+                }
+            }
         }
     }
 

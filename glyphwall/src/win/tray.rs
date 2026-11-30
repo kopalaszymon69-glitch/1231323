@@ -107,6 +107,15 @@ pub enum Cmd {
     Pause,
     /// 0 – pełny ekran, 1 – zasłonięty pulpit, 2 – blokada, 3 – bateria
     AutoPause(usize),
+    /// Następna/poprzednia tapeta (przyciski na pulpicie).
+    Next(i32),
+    /// Okno „Kolory tapety”.
+    OpenColors,
+    /// Zmiana koloru z okna kolorów: (klucz tapety, id koloru, kolor; None = domyślne).
+    SetColor(String, String, Option<u32>),
+    ToggleButtons,
+    /// Menu otwarte z przycisku na pulpicie.
+    ShowMenu,
     /// Plik przekazany z drugiej kopii programu albo okna wyboru pliku.
     OpenFile(String),
     /// Ktoś uruchomił program drugi raz bez pliku.
@@ -114,7 +123,7 @@ pub enum Cmd {
 }
 
 pub const FONT_SIZES: &[u32] = &[6, 8, 10, 12, 14, 16, 20, 24, 32, 48];
-pub const FPS: &[u32] = &[5, 8, 10, 12, 15, 20, 24, 30];
+pub const FPS: &[u32] = &[10, 12, 15, 24, 30, 60, 120, 144, 240];
 pub const LEVELS: &[i32] = &[-60, -40, -20, 0, 20, 40, 60];
 
 pub struct ColorPreset {
@@ -167,6 +176,8 @@ const ID_RELOAD: u32 = 962;
 const ID_MODE_ANIM: u32 = 970;
 const ID_MODE_STATIC: u32 = 971;
 const ID_PAUSE: u32 = 972;
+const ID_COLORS_WIN: u32 = 973;
+const ID_BUTTONS: u32 = 974;
 const ID_EXIT: u32 = 999;
 const ID_EFFECT: u32 = 1000;
 const ID_OVERLAY: u32 = 1100;
@@ -273,12 +284,20 @@ fn build(m: &MenuModel) -> Menu {
     root.radio(ID_MODE_ANIM, "Tryb animowany (za ikonami)", anim);
     root.radio(ID_MODE_STATIC, "Tryb statyczny (0% CPU)", !anim);
     root.item(ID_PAUSE, "Pauza", m.paused, anim);
+    root.item(ID_COLORS_WIN, "Kolory tapety…", false, true);
+    root.item(ID_BUTTONS, "Przyciski na pulpicie", c.show_buttons, true);
 
     let fps = Menu::new();
     for (i, f) in FPS.iter().enumerate() {
-        fps.radio(ID_FPS + i as u32, &format!("{f} FPS"), c.fps == *f);
+        let note = match *f {
+            12 => "  (domyślnie)",
+            60 => "  (płynnie)",
+            120 | 144 | 240 => "  (więcej CPU)",
+            _ => "",
+        };
+        fps.radio(ID_FPS + i as u32, &format!("{f} FPS{note}"), c.fps == *f);
     }
-    root.sub("Płynność animacji", fps);
+    root.sub("Płynność animacji (FPS)", fps);
 
     let auto = Menu::new();
     auto.item(ID_AUTO, "Gdy gra lub film jest na pełnym ekranie", c.pause_fullscreen, true);
@@ -364,6 +383,8 @@ fn decode(id: u32) -> Option<Cmd> {
         ID_MODE_ANIM => Cmd::Mode(Mode::Animated),
         ID_MODE_STATIC => Cmd::Mode(Mode::Static),
         ID_PAUSE => Cmd::Pause,
+        ID_COLORS_WIN => Cmd::OpenColors,
+        ID_BUTTONS => Cmd::ToggleButtons,
         _ => {
             if let Some(i) = r(ID_RECENT, 10) {
                 Cmd::Recent(i)

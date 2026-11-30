@@ -84,6 +84,10 @@ pub struct Config {
 
     pub autostart: bool,
     pub recent_files: Vec<String>,
+    /// Przyciski do zmiany tapety w prawym dolnym rogu pulpitu.
+    pub show_buttons: bool,
+    /// Własne kolory tapet: id tapety → (id koloru → "#RRGGBB").
+    pub effect_colors: BTreeMap<String, BTreeMap<String, String>>,
 }
 
 impl Default for Config {
@@ -114,6 +118,8 @@ impl Default for Config {
             pause_battery: true,
             autostart: false,
             recent_files: Vec::new(),
+            show_buttons: true,
+            effect_colors: BTreeMap::new(),
         }
     }
 }
@@ -141,13 +147,22 @@ impl Config {
     /// Poprawia wartości spoza dozwolonych zakresów.
     pub fn sanitize(&mut self) {
         self.font_size = self.font_size.clamp(4, 96);
-        self.fps = self.fps.clamp(1, 60);
+        self.fps = self.fps.clamp(1, 240);
         self.brightness = self.brightness.clamp(-100, 100);
         self.contrast = self.contrast.clamp(-100, 100);
         if self.font.trim().is_empty() {
             self.font = "Consolas".into();
         }
         self.recent_files.truncate(10);
+    }
+
+    /// Kolory tapety: zapisane przez użytkownika albo domyślne.
+    pub fn colors_for(&self, effect_id: &str, slots: &[crate::effects::ColorSlot]) -> Vec<u32> {
+        let saved = self.effect_colors.get(effect_id);
+        slots
+            .iter()
+            .map(|s| saved.and_then(|m| m.get(s.id)).and_then(|h| color::parse_hex(h)).unwrap_or(s.default))
+            .collect()
     }
 
     pub fn add_recent(&mut self, path: &str) {

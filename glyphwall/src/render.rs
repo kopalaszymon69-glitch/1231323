@@ -24,7 +24,8 @@ pub fn build_grid(src: &Source, w: usize, h: usize, px: i32, cfg: &Config, clock
         Source::Builtin { id } => {
             let atlas = make_atlas(px)?;
             let (cols, rows) = (w / atlas.cw, h / atlas.ch);
-            Ok((builtin::static_grid(id, cols.max(1), rows.max(1), clock), atlas))
+            let colors = crate::effects::find(id).map(|e| cfg.colors_for(id, (e.make)().colors()));
+            Ok((builtin::static_grid(id, cols.max(1), rows.max(1), clock, colors.as_deref()), atlas))
         }
         Source::File { path } => {
             let p = Path::new(path);
@@ -90,7 +91,14 @@ const GIF_MAX_CELLS: usize = 900_000;
 pub fn build_anim(src: &Source, w: usize, h: usize, px: i32, cfg: &Config, make_atlas: AtlasFactory) -> Result<(Box<dyn Effect>, Atlas), String> {
     let overlay = Overlay::from_id(&cfg.overlay_effect);
     match src {
-        Source::Builtin { id } => Ok((builtin::effect(id), make_atlas(px)?)),
+        Source::Builtin { id } => {
+            let mut e = builtin::effect(id);
+            let slots = e.colors();
+            if !slots.is_empty() {
+                e.set_colors(&cfg.colors_for(id, slots));
+            }
+            Ok((e, make_atlas(px)?))
+        }
         Source::File { path } => {
             let p = Path::new(path);
             match decode::detect(p)? {

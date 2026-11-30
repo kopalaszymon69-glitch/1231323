@@ -17,9 +17,10 @@ pub fn name_of(id: &str) -> &'static str {
     BUILTINS.iter().find(|b| b.id == id).map(|b| b.name).unwrap_or("Glyphwall")
 }
 
-/// Statyczny obraz wbudowanej tapety (dla tapet animowanych – jeden kadr).
-pub fn static_grid(id: &str, cols: usize, rows: usize, clock: Clock) -> Grid {
-    effects::snapshot(id, cols, rows, clock).unwrap_or_else(|| welcome(cols, rows).0)
+/// Statyczny obraz wbudowanej tapety (dla tapet animowanych – jeden kadr
+/// z kolorami `colors` w kolejności z `Effect::colors`, jeśli podane).
+pub fn static_grid(id: &str, cols: usize, rows: usize, clock: Clock, colors: Option<&[u32]>) -> Grid {
+    effects::snapshot(id, cols, rows, clock, colors).unwrap_or_else(|| welcome(cols, rows).0)
 }
 
 /// Animowana wersja wbudowanej tapety.
@@ -94,9 +95,9 @@ fn welcome(cols: usize, rows: usize) -> (Grid, (i32, i32)) {
 mod tests {
     #[test]
     fn welcome_fits_small_and_large() {
-        let g = super::static_grid("welcome", 10, 5, Default::default());
+        let g = super::static_grid("welcome", 10, 5, Default::default(), None);
         assert_eq!(g.cells.len(), 50);
-        let g = super::static_grid("welcome", 240, 70, Default::default());
+        let g = super::static_grid("welcome", 240, 70, Default::default(), None);
         assert!(g.cells.iter().any(|c| c.ch == '_'));
     }
 }

@@ -1,6 +1,9 @@
 //! Główna logika programu: ukryte okno, reakcja na menu i zdarzenia systemu.
 
 use super::anim::{self, Animator};
+use super::colors;
+use super::desktop;
+use super::widget::{self, Btn};
 use super::pause;
 use super::render::{build_grid, write_png};
 use super::tray::{self, Cmd, MenuModel, Tray, COLOR_PRESETS, WM_TRAY};
@@ -210,6 +213,7 @@ impl App {
                 self.flags.manual = !self.flags.manual;
                 self.update_timer();
                 self.update_tip();
+                self.refresh_widget(false);
             }
             Cmd::AutoPause(i) => {
                 match i {
@@ -221,6 +225,15 @@ impl App {
                 self.save_cfg();
                 self.check_pause();
             }
+            Cmd::Next(d) => self.next_wallpaper(d),
+            Cmd::OpenColors => self.open_colors(),
+            Cmd::SetColor(key, slot, val) => self.set_color(key, slot, val),
+            Cmd::ToggleButtons => {
+                self.cfg.show_buttons = !self.cfg.show_buttons;
+                self.save_cfg();
+                self.refresh_widget(true);
+            }
+            Cmd::ShowMenu => {}
             Cmd::Exit => self.exit(),
             Cmd::OpenFile(p) => self.open_file(&p),
             Cmd::Ping => self.balloon("Glyphwall już działa", "Ikona programu jest w zasobniku obok zegara (czasem pod strzałką ^).", false),
@@ -326,7 +339,105 @@ impl App {
             }
         }
         self.update_tip();
+        self.refresh_widget(true);
         trim_memory();
+    }
+
+    fn source_name(&self) -> String {
+        match &self.cfg.source {
+            Source::Builtin { id } => builtin::name_of(id).to_string(),
+            Source::File { path } => Path::new(path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+        }
+    }
+
+    /// Przyciski na pulpicie: utwórz (albo tylko odśwież nazwę i stan pauzy).
+    fn refresh_widget(&mut self, recreate: bool) {
+        if !self.cfg.show_buttons {
+            widget::hide();
+            return;
+        }
+        let name = self.source_name();
+        if recreate || !widget::alive() {
+            let host = self.animator.as_ref().map(|a| a.host).or_else(desktop::find_host);
+            if let Some(h) = host {
+                widget::show(&h, &name, self.flags.manual, on_widget);
+            }
+        } else {
+            widget::update(&name, self.flags.manual);
+        }
+    }
+
+    /// Kolejna/poprzednia tapeta z listy wbudowanych.
+    fn next_wallpaper(&mut self, delta: i32) {
+        let mut ids: Vec<&str> = vec!["welcome"];
+        ids.extend(EFFECTS.iter().filter(|e| crate::effects::is_ready(e)).map(|e| e.id));
+        let cur = match &self.cfg.source {
+            Source::Builtin { id } => ids.iter().position(|x| x == id),
+            _ => None,
+        };
+        let n = ids.len() as i32;
+        let next = match cur {
+            Some(i) => (i as i32 + delta).rem_euclid(n),
+            None => if delta >= 0 { 1.min(n - 1) } else { n - 1 },
+        };
+        self.target = None;
+        self.set_source(Source::Builtin { id: ids[next as usize].to_string() });
+    }
+
+    /// Okno kolorów dla bieżącej tapety.
+    fn open_colors(&mut self) {
+        let (key, title, entries) = match &self.cfg.source {
+            Source::Builtin { id } => {
+                let slots = crate::effects::find(id).map(|e| (e.make)().colors()).unwrap_or(&[]);
+                let cur = self.cfg.colors_for(id, slots);
+                let entries = slots
+                    .iter()
+                    .zip(cur)
+                    .map(|(s, c)| colors::Entry { id: s.id.into(), name: s.name.into(), color: c, default: s.default })
+                    .collect();
+                (id.clone(), builtin::name_of(id).to_string(), entries)
+            }
+            Source::File { .. } => {
+                let d = Config::default();
+                let entries = vec![
+                    colors::Entry { id: "fg".into(), name: "Znaki (tryb jednokolorowy)".into(), color: self.cfg.fg(), default: d.fg() },
+                    colors::Entry { id: "bg".into(), name: "Tło".into(), color: self.cfg.bg(), default: d.bg() },
+                ];
+                ("__file".to_string(), self.source_name(), entries)
+            }
+        };
+        colors::open(&title, key, entries, on_color);
+    }
+
+    fn set_color(&mut self, key: String, slot: String, val: Option<u32>) {
+        if key == "__file" {
+            let d = Config::default();
+            match (slot.as_str(), val) {
+                ("fg", Some(c)) => self.cfg.fg_color = crate::color::to_hex(c),
+                ("bg", Some(c)) => self.cfg.bg_color = crate::color::to_hex(c),
+                _ => {
+                    self.cfg.fg_color = d.fg_color;
+                    self.cfg.bg_color = d.bg_color;
+                }
+            }
+            self.changed();
+            return;
+        }
+        match val {
+            Some(c) => {
+                self.cfg.effect_colors.entry(key.clone()).or_default().insert(slot, crate::color::to_hex(c));
+            }
+            None => {
+                self.cfg.effect_colors.remove(&key);
+            }
+        }
+        self.save_cfg();
+        let slots = crate::effects::find(&key).map(|e| (e.make)().colors()).unwrap_or(&[]);
+        let colors = self.cfg.colors_for(&key, slots);
+        match self.animator.as_mut() {
+            Some(a) => a.recolor(&key, &colors),
+            None => self.apply(),
+        }
     }
 
     // ---------------------------------------------------------------------
@@ -502,6 +613,8 @@ impl App {
     }
 
     fn exit(&mut self) {
+        widget::hide();
+        colors::close();
         self.stop_anim();
         self.restore_wallpaper();
         self.tray.remove();
@@ -613,7 +726,11 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         }
         WM_RUN_QUEUE => {
             while let Some(cmd) = QUEUE.with(|q| q.borrow_mut().pop_front()) {
-                with_app(|a| a.command(cmd));
+                if cmd == Cmd::ShowMenu {
+                    show_menu(hwnd);
+                } else {
+                    with_app(|a| a.command(cmd));
+                }
             }
             LRESULT(0)
         }
@@ -779,6 +896,8 @@ pub fn run(paths: Paths, file_arg: Option<String>) {
 
         MAIN_HWND.store(hwnd.0 as isize, Ordering::Relaxed);
         anim::register_class();
+        widget::register_class();
+        colors::register_class();
         let _ = WTSRegisterSessionNotification(hwnd, 0);
         let _ = RegisterPowerSettingNotification(HANDLE(hwnd.0), &GUID_CONSOLE_DISPLAY_STATE, DEVICE_NOTIFY_WINDOW_HANDLE);
         let _ = RegisterPowerSettingNotification(HANDLE(hwnd.0), &GUID_ACDC_POWER_SOURCE, DEVICE_NOTIFY_WINDOW_HANDLE);
@@ -850,6 +969,27 @@ pub fn run(paths: Paths, file_arg: Option<String>) {
         }
         APP.with(|a| a.borrow_mut().take());
     }
+}
+
+fn main_hwnd() -> HWND {
+    HWND(MAIN_HWND.load(Ordering::Relaxed) as *mut _)
+}
+
+/// Kliknięcie przycisku na pulpicie.
+fn on_widget(b: Btn) {
+    let cmd = match b {
+        Btn::Prev => Cmd::Next(-1),
+        Btn::Next => Cmd::Next(1),
+        Btn::Pause => Cmd::Pause,
+        Btn::Colors => Cmd::OpenColors,
+        Btn::Menu => Cmd::ShowMenu,
+    };
+    defer(main_hwnd(), cmd);
+}
+
+/// Zmiana w oknie kolorów.
+fn on_color(key: String, slot: String, val: Option<u32>) {
+    defer(main_hwnd(), Cmd::SetColor(key, slot, val));
 }
 
 /// WM_PAINT okna animacji.

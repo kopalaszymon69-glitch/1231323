@@ -246,8 +246,11 @@ impl Runner {
 }
 
 /// Nieruchomy kadr tapety animowanej (do trybu statycznego).
-pub fn snapshot(id: &str, cols: usize, rows: usize, clock: Clock) -> Option<Grid> {
+pub fn snapshot(id: &str, cols: usize, rows: usize, clock: Clock, colors: Option<&[u32]>) -> Option<Grid> {
     let mut r = Runner::new(id, cols, rows, 0x5EED, clock)?;
+    if let Some(c) = colors {
+        r.recolor(c);
+    }
     for _ in 0..72 {
         r.step(1.0 / 12.0, clock);
     }

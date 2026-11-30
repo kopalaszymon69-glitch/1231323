@@ -23,8 +23,11 @@ pub enum Layout {
 
 #[derive(Clone, Copy, Debug)]
 pub struct Host {
+    /// Okno, w którym leży animacja (pod ikonami).
     pub parent: HWND,
     pub defview: Option<HWND>,
+    /// Okno, w którym leżą ikony (tu trafiają przyciski – nad ikonami).
+    pub icons_parent: HWND,
     pub layout: Layout,
 }
 
@@ -43,27 +46,29 @@ pub fn find_host() -> Option<Host> {
             if let Some(defview) = find(Some(progman), None, w!("SHELLDLL_DefView")) {
                 if find(Some(progman), None, w!("WorkerW")).is_some() {
                     log("Pulpit: układ Windows 11 24H2+ (Progman)");
-                    return Some(Host { parent: progman, defview: Some(defview), layout: Layout::Raised });
+                    return Some(Host { parent: progman, defview: Some(defview), icons_parent: progman, layout: Layout::Raised });
                 }
             }
             // Układ klasyczny: WorkerW leżący zaraz za oknem z ikonami.
-            let mut found: Option<HWND> = None;
+            let mut found: Option<(HWND, HWND, HWND)> = None;
             unsafe extern "system" fn cb(h: HWND, lp: LPARAM) -> windows::core::BOOL {
-                let out = &mut *(lp.0 as *mut Option<HWND>);
-                if FindWindowExW(Some(h), None, w!("SHELLDLL_DefView"), PCWSTR::null()).is_ok_and(|d| !d.is_invalid()) {
-                    if let Ok(wk) = FindWindowExW(None, Some(h), w!("WorkerW"), PCWSTR::null()) {
-                        if !wk.is_invalid() {
-                            *out = Some(wk);
-                            return false.into();
+                let out = &mut *(lp.0 as *mut Option<(HWND, HWND, HWND)>);
+                if let Ok(dv) = FindWindowExW(Some(h), None, w!("SHELLDLL_DefView"), PCWSTR::null()) {
+                    if !dv.is_invalid() {
+                        if let Ok(wk) = FindWindowExW(None, Some(h), w!("WorkerW"), PCWSTR::null()) {
+                            if !wk.is_invalid() {
+                                *out = Some((wk, h, dv));
+                                return false.into();
+                            }
                         }
                     }
                 }
                 true.into()
             }
             let _ = EnumWindows(Some(cb), LPARAM(&mut found as *mut _ as isize));
-            if let Some(wk) = found {
+            if let Some((wk, icons, dv)) = found {
                 log("Pulpit: układ klasyczny (WorkerW)");
-                return Some(Host { parent: wk, defview: None, layout: Layout::Classic });
+                return Some(Host { parent: wk, defview: Some(dv), icons_parent: icons, layout: Layout::Classic });
             }
         }
         log("Pulpit: nie znaleziono okna WorkerW");
