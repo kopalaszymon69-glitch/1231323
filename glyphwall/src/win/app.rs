@@ -77,6 +77,8 @@ pub struct App {
     hook: Option<HWINEVENTHOOK>,
     /// Ostatni wiersz pogody (dla nakładki).
     weather: String,
+    /// Ostatnio zapisane w dzienniku warunki pauzy.
+    last_pause_info: String,
 }
 
 thread_local! {
@@ -661,9 +663,29 @@ impl App {
             }
             return;
         }
-        self.flags.fullscreen = pause::fullscreen_app();
+        let fs = pause::fullscreen_reason();
+        self.flags.fullscreen = fs.is_some();
         self.flags.battery = pause::on_battery();
-        let cov = pause::covered(&a.monitor_rects());
+        let cov_by = pause::covered_by(&a.monitor_rects());
+        // Dziennik: powód pauzy (tylko gdy się zmienia).
+        let mut why = Vec::new();
+        if let Some(f) = &fs {
+            why.push(format!("pełny ekran: {f}"));
+        }
+        if self.flags.battery {
+            why.push("bateria".into());
+        }
+        for (i, c) in cov_by.iter().enumerate() {
+            if let Some(c) = c {
+                why.push(format!("monitor {} zasłonięty przez {c}", i + 1));
+            }
+        }
+        let why = why.join("; ");
+        if why != self.last_pause_info {
+            log(&format!("Warunki pauzy: {}", if why.is_empty() { "brak" } else { &why }));
+            self.last_pause_info = why;
+        }
+        let cov: Vec<bool> = cov_by.iter().map(|c| c.is_some()).collect();
         for (s, c) in a.surfaces.iter_mut().zip(cov) {
             if s.covered && !c {
                 // Odsłonięty pulpit: dorysuj to, co mogło się nie odświeżyć.
@@ -698,6 +720,10 @@ impl App {
                 let _ = CancelWaitableTimer(self.timer);
                 self.timer_on = false;
                 log(&format!("Animacja: pauza {:?}", self.flags));
+            } else if !need && self.animator.is_some() && !self.timer_on && self.timer_fps != u32::MAX {
+                // Animacja nie wystartowała – zapisz dlaczego (raz).
+                log(&format!("Animacja: wstrzymana od startu {:?}, pauza przy zasłonięciu: {}", self.flags, self.cfg.pause_covered));
+                self.timer_fps = u32::MAX;
             }
         }
         self.update_tip();
@@ -1130,6 +1156,7 @@ pub fn run(paths: Paths, file_arg: Option<String>) {
             flags: pause::Flags { battery: pause::on_battery(), ..Default::default() },
             hook: None,
             weather: String::new(),
+            last_pause_info: "?".into(),
         };
         APP.with(|a| *a.borrow_mut() = Some(app));
         with_app(|a| {
