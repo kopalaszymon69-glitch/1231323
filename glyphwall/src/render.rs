@@ -107,7 +107,7 @@ pub fn build_anim(src: &Source, w: usize, h: usize, px: i32, cfg: &Config, make_
                     Ok((Box::new(MediaAnim::new(grid, None, overlay)), atlas))
                 }
                 Kind::Gif => {
-                    let data = std::fs::read(p).map_err(|e| format!("Nie można otworzyć pliku: {e}"))?;
+                    let data = std::fs::read(p).map_err(|e| format!("Cannot open the file: {e}"))?;
                     let (atlas, lut) = image_atlas(px, cfg, make_atlas)?;
                     let (cols, rows) = (w / atlas.cw, h / atlas.ch);
                     let params = cfg.params();
@@ -116,7 +116,7 @@ pub fn build_anim(src: &Source, w: usize, h: usize, px: i32, cfg: &Config, make_
                         let g = convert::image_to_grid(img, cols, rows, atlas.cw, atlas.ch, &params, &lut);
                         b.push(g, delay)
                     })?;
-                    let frames = b.finish().ok_or("Plik GIF nie zawiera klatek")?;
+                    let frames = b.finish().ok_or("The GIF file has no frames")?;
                     let first = frames.first.clone();
                     Ok((Box::new(MediaAnim::new(first, Some(frames), overlay)), atlas))
                 }
@@ -144,8 +144,8 @@ pub fn margin_color(grid: &Grid, fallback: u32) -> u32 {
 /// Zapisuje siatkę jako PNG `w`×`h` – wiersz po wierszu, więc nawet tapeta 4K
 /// zajmuje w pamięci tylko jeden pasek wysokości znaku.
 pub fn write_png(grid: &Grid, atlas: &mut Atlas, w: usize, h: usize, bg: u32, path: &Path) -> Result<(), String> {
-    let err = |e: png::EncodingError| format!("Błąd zapisu PNG: {e}");
-    let f = std::fs::File::create(path).map_err(|e| format!("Nie można zapisać {}: {e}", path.display()))?;
+    let err = |e: png::EncodingError| format!("Error writing PNG: {e}");
+    let f = std::fs::File::create(path).map_err(|e| format!("Cannot save {}: {e}", path.display()))?;
     let mut enc = png::Encoder::new(BufWriter::new(f), w as u32, h as u32);
     enc.set_color(png::ColorType::Rgb);
     enc.set_depth(png::BitDepth::Eight);
@@ -166,7 +166,7 @@ pub fn write_png(grid: &Grid, atlas: &mut Atlas, w: usize, h: usize, bg: u32, pa
             bytes[i * 3 + 1] = (p >> 8) as u8;
             bytes[i * 3 + 2] = p as u8;
         }
-        sw.write_all(&bytes).map_err(|e| format!("Błąd zapisu PNG: {e}"))
+        sw.write_all(&bytes).map_err(|e| format!("Error writing PNG: {e}"))
     };
     let blank = vec![margin; w];
     let mut y = 0;

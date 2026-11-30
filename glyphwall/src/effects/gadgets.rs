@@ -137,11 +137,11 @@ fn seg_colon(g: &mut Grid, x: i32, y: i32, t: i32, l: i32, lit: bool, c: SegColo
 // ===========================================================================
 
 const RD_COLORS: &[ColorSlot] = &[
-    ColorSlot { id: "sweep", name: "Linia skanu", default: 0x176A2E },
-    ColorSlot { id: "echo", name: "Echa", default: 0xC4FCCE },
-    ColorSlot { id: "grid", name: "Siatka", default: 0x2E8040 },
-    ColorSlot { id: "text", name: "Napisy", default: 0x2A6A36 },
-    ColorSlot { id: "bg", name: "Tło", default: 0x020503 },
+    ColorSlot { id: "sweep", name: "Sweep line", default: 0x176A2E },
+    ColorSlot { id: "echo", name: "Echoes", default: 0xC4FCCE },
+    ColorSlot { id: "grid", name: "Grid", default: 0x2E8040 },
+    ColorSlot { id: "text", name: "Labels", default: 0x2A6A36 },
+    ColorSlot { id: "bg", name: "Background", default: 0x020503 },
 ];
 
 /// Kolory radaru wyliczone ze slotów.
@@ -454,11 +454,11 @@ impl Effect for Radar {
 // ===========================================================================
 
 const EK_COLORS: &[ColorSlot] = &[
-    ColorSlot { id: "trace", name: "Ślad EKG", default: 0x34B454 },
-    ColorSlot { id: "head", name: "Głowica", default: 0xB4FCC4 },
-    ColorSlot { id: "grid", name: "Siatka", default: 0x0C2414 },
-    ColorSlot { id: "spo2", name: "Odczyt SpO2", default: 0x4AA8B8 },
-    ColorSlot { id: "bg", name: "Tło", default: 0x020604 },
+    ColorSlot { id: "trace", name: "ECG trace", default: 0x34B454 },
+    ColorSlot { id: "head", name: "Trace head", default: 0xB4FCC4 },
+    ColorSlot { id: "grid", name: "Grid", default: 0x0C2414 },
+    ColorSlot { id: "spo2", name: "SpO2 reading", default: 0x4AA8B8 },
+    ColorSlot { id: "bg", name: "Background", default: 0x020604 },
 ];
 /// Ile kolumn za głowicą jeszcze się rozjaśnia.
 const EK_TRAIL: usize = 8;
@@ -775,10 +775,10 @@ impl Effect for Ekg {
 // ===========================================================================
 
 const DC_COLORS: &[ColorSlot] = &[
-    ColorSlot { id: "digits", name: "Cyfry", default: 0x86B2C0 },
-    ColorSlot { id: "seconds", name: "Sekundy", default: 0x587E8A },
-    ColorSlot { id: "ghost", name: "Wygaszone segmenty", default: 0x0B1115 },
-    ColorSlot { id: "bg", name: "Tło", default: 0x06080A },
+    ColorSlot { id: "digits", name: "Digits", default: 0x86B2C0 },
+    ColorSlot { id: "seconds", name: "Seconds", default: 0x587E8A },
+    ColorSlot { id: "ghost", name: "Unlit segments", default: 0x0B1115 },
+    ColorSlot { id: "bg", name: "Background", default: 0x06080A },
 ];
 
 struct DigiClock {
@@ -928,11 +928,11 @@ impl Effect for DigiClock {
 // ===========================================================================
 
 const AC_COLORS: &[ColorSlot] = &[
-    ColorSlot { id: "hour", name: "Wskazówka godzinowa", default: 0xB0A792 },
-    ColorSlot { id: "minute", name: "Wskazówka minutowa", default: 0x9DB2C4 },
-    ColorSlot { id: "second", name: "Wskazówka sekundowa", default: 0xCC6656 },
-    ColorSlot { id: "face", name: "Cyfry i kreski", default: 0x9EA6AE },
-    ColorSlot { id: "bg", name: "Tło", default: 0x060708 },
+    ColorSlot { id: "hour", name: "Hour hand", default: 0xB0A792 },
+    ColorSlot { id: "minute", name: "Minute hand", default: 0x9DB2C4 },
+    ColorSlot { id: "second", name: "Second hand", default: 0xCC6656 },
+    ColorSlot { id: "face", name: "Numerals & ticks", default: 0x9EA6AE },
+    ColorSlot { id: "bg", name: "Background", default: 0x060708 },
 ];
 
 struct Analog {
@@ -1140,12 +1140,12 @@ impl Effect for Analog {
 // ===========================================================================
 
 const EQ_COLORS: &[ColorSlot] = &[
-    ColorSlot { id: "low", name: "Dół słupków", default: 0x2C9A4E },
-    ColorSlot { id: "mid", name: "Środek słupków", default: 0xC4A63A },
-    ColorSlot { id: "high", name: "Góra słupków", default: 0xBE4636 },
-    ColorSlot { id: "peak", name: "Szczyty", default: 0xC4CCD4 },
-    ColorSlot { id: "labels", name: "Napisy", default: 0x3A424A },
-    ColorSlot { id: "bg", name: "Tło", default: 0x050607 },
+    ColorSlot { id: "low", name: "Bars – bottom", default: 0x2C9A4E },
+    ColorSlot { id: "mid", name: "Bars – middle", default: 0xC4A63A },
+    ColorSlot { id: "high", name: "Bars – top", default: 0xBE4636 },
+    ColorSlot { id: "peak", name: "Peaks", default: 0xC4CCD4 },
+    ColorSlot { id: "labels", name: "Labels", default: 0x3A424A },
+    ColorSlot { id: "bg", name: "Background", default: 0x050607 },
 ];
 const EQ_PEAK: usize = 3;
 const EQ_LABEL: usize = 4;

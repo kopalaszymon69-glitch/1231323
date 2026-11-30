@@ -67,7 +67,7 @@ pub fn run() {
         }
         Some("--restore") => {
             let ok = app::emergency_restore(&paths);
-            let text = if ok { "Przywrócono poprzednią tapetę." } else { "Brak zapisanej kopii tapety – nic do przywrócenia." };
+            let text = if ok { "Your previous wallpaper has been restored." } else { "No saved wallpaper backup – nothing to restore." };
             message_box(text);
             return;
         }
@@ -114,11 +114,11 @@ fn send_copydata(kind: usize, data: &[u16]) {
 
 /// Okno "Otwórz plik" (uruchamiane w osobnym procesie).
 fn pick_file() {
-    let filter: Vec<u16> = "Obrazy i ASCII art (PNG, JPG, GIF, TXT)\0*.png;*.jpg;*.jpeg;*.gif;*.txt;*.asc;*.nfo;*.ans\0Wszystkie pliki\0*.*\0\0"
+    let filter: Vec<u16> = "Images and ASCII art (PNG, JPG, GIF, TXT)\0*.png;*.jpg;*.jpeg;*.gif;*.txt;*.asc;*.nfo;*.ans\0All files\0*.*\0\0"
         .encode_utf16()
         .collect();
     let mut buf = vec![0u16; 4096];
-    let title = wide("Glyphwall – wybierz obraz, GIF albo plik .txt");
+    let title = wide("Glyphwall – choose an image, GIF or .txt file");
     let mut ofn = OPENFILENAMEW {
         lStructSize: std::mem::size_of::<OPENFILENAMEW>() as u32,
         lpstrFilter: PCWSTR(filter.as_ptr()),
@@ -139,7 +139,7 @@ fn pick_file() {
 /// `--render <plik|builtin:id> <wyjście.png> <szer> <wys> [klucz=wartość…]`
 fn render_cli(paths: &Paths, args: &[String]) -> Result<(), String> {
     if args.len() < 4 {
-        return Err("użycie: --render <źródło> <wyjście.png> <szer> <wys> [klucz=wartość…]".into());
+        return Err("usage: --render <source> <output.png> <width> <height> [key=value…]".into());
     }
     let (mut cfg, _) = Config::load(&paths.config);
     for kv in &args[4..] {
@@ -153,8 +153,8 @@ fn render_cli(paths: &Paths, args: &[String]) -> Result<(), String> {
         Some(id) => Source::Builtin { id: id.into() },
         None => Source::File { path: args[0].clone() },
     };
-    let w: usize = args[2].parse().map_err(|_| "zła szerokość")?;
-    let h: usize = args[3].parse().map_err(|_| "zła wysokość")?;
+    let w: usize = args[2].parse().map_err(|_| "invalid width")?;
+    let h: usize = args[3].parse().map_err(|_| "invalid height")?;
     let t0 = std::time::Instant::now();
     let (grid, mut atlas) = render::build_grid(&src, w, h, 96, &cfg)?;
     render::write_png(&grid, &mut atlas, w, h, cfg.bg(), std::path::Path::new(&args[1]))?;

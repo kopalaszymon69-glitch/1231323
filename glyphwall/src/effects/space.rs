@@ -426,10 +426,10 @@ impl Meteor {
 // ===========================================================================
 
 static STARRY_SLOTS: [ColorSlot; 4] = [
-    ColorSlot { id: "bg", name: "Tło", default: 0x01020a },
-    ColorSlot { id: "stars", name: "Gwiazdy", default: 0xffffff },
-    ColorSlot { id: "milky_way", name: "Droga Mleczna", default: 0x7a80b0 },
-    ColorSlot { id: "meteor", name: "Spadająca gwiazda", default: MET_COOL_BASE },
+    ColorSlot { id: "bg", name: "Background", default: 0x01020a },
+    ColorSlot { id: "stars", name: "Stars", default: 0xffffff },
+    ColorSlot { id: "milky_way", name: "Milky Way", default: 0x7a80b0 },
+    ColorSlot { id: "meteor", name: "Shooting star", default: MET_COOL_BASE },
 ];
 
 #[derive(Default)]
@@ -541,9 +541,9 @@ const HYP_PAL: [(f32, u32); 5] = [(0.0, 0x101a3a), (0.3, 0x2c4a8a), (0.6, 0x6e98
 const HYP_LV: usize = 9; // poziomy jasności smug (0..=HYP_LV)
 
 static HYPER_SLOTS: [ColorSlot; 3] = [
-    ColorSlot { id: "bg", name: "Tło", default: 0x000004 },
-    ColorSlot { id: "stars", name: "Smugi gwiazd", default: 0x6e98dc },
-    ColorSlot { id: "glow", name: "Poświata w środku", default: 0x060c22 },
+    ColorSlot { id: "bg", name: "Background", default: 0x000004 },
+    ColorSlot { id: "stars", name: "Star streaks", default: 0x6e98dc },
+    ColorSlot { id: "glow", name: "Center glow", default: 0x060c22 },
 ];
 
 #[derive(Default)]
@@ -698,11 +698,11 @@ pub fn hyperspace() -> Box<dyn Effect> {
 // ===========================================================================
 
 static SHOWER_SLOTS: [ColorSlot; 5] = [
-    ColorSlot { id: "bg", name: "Tło", default: 0x01020a },
-    ColorSlot { id: "stars", name: "Gwiazdy", default: 0xffffff },
-    ColorSlot { id: "cool", name: "Meteory chłodne", default: MET_COOL_BASE },
-    ColorSlot { id: "warm", name: "Meteory ciepłe", default: MET_WARM_BASE },
-    ColorSlot { id: "hills", name: "Wzgórza", default: 0x030407 },
+    ColorSlot { id: "bg", name: "Background", default: 0x01020a },
+    ColorSlot { id: "stars", name: "Stars", default: 0xffffff },
+    ColorSlot { id: "cool", name: "Cool meteors", default: MET_COOL_BASE },
+    ColorSlot { id: "warm", name: "Warm meteors", default: MET_WARM_BASE },
+    ColorSlot { id: "hills", name: "Hills", default: 0x030407 },
 ];
 
 #[derive(Default)]
@@ -797,11 +797,11 @@ const G_CB: usize = 8; // pasma promienia kolorów
 const G_RAMP: [char; 11] = [' ', '.', '·', ':', '-', '=', '+', '*', '%', '#', '@'];
 
 static GALAXY_SLOTS: [ColorSlot; 5] = [
-    ColorSlot { id: "bg", name: "Tło", default: 0x010106 },
-    ColorSlot { id: "core", name: "Jądro", default: 0xffe0a8 },
-    ColorSlot { id: "arms", name: "Ramiona", default: 0x9cacf0 },
-    ColorSlot { id: "outer", name: "Skraj ramion", default: 0x8a7ee0 },
-    ColorSlot { id: "stars", name: "Gwiazdy", default: 0xffffff },
+    ColorSlot { id: "bg", name: "Background", default: 0x010106 },
+    ColorSlot { id: "core", name: "Core", default: 0xffe0a8 },
+    ColorSlot { id: "arms", name: "Arms", default: 0x9cacf0 },
+    ColorSlot { id: "outer", name: "Arm edges", default: 0x8a7ee0 },
+    ColorSlot { id: "stars", name: "Stars", default: 0xffffff },
 ];
 
 #[derive(Clone, Copy)]
@@ -968,12 +968,12 @@ const BH_TA: usize = 256;
 const BH_RAMP: [char; 11] = [' ', '.', '·', ':', '-', '=', '+', '*', '#', '%', '@'];
 
 static BH_SLOTS: [ColorSlot; 6] = [
-    ColorSlot { id: "bg", name: "Tło", default: 0x010104 },
-    ColorSlot { id: "shadow", name: "Cień horyzontu", default: 0x000000 },
-    ColorSlot { id: "ember", name: "Żar zewnętrzny", default: 0xb8460e },
-    ColorSlot { id: "disk", name: "Dysk akrecyjny", default: 0xf08a2a },
-    ColorSlot { id: "hot", name: "Najgorętsze światło", default: 0xfff4e0 },
-    ColorSlot { id: "stars", name: "Gwiazdy", default: 0xffffff },
+    ColorSlot { id: "bg", name: "Background", default: 0x010104 },
+    ColorSlot { id: "shadow", name: "Horizon shadow", default: 0x000000 },
+    ColorSlot { id: "ember", name: "Outer embers", default: 0xb8460e },
+    ColorSlot { id: "disk", name: "Accretion disk", default: 0xf08a2a },
+    ColorSlot { id: "hot", name: "Hottest light", default: 0xfff4e0 },
+    ColorSlot { id: "stars", name: "Stars", default: 0xffffff },
 ];
 
 #[derive(Clone, Copy)]
@@ -1216,12 +1216,12 @@ pub fn black_hole() -> Box<dyn Effect> {
 // ===========================================================================
 
 static SOLAR_SLOTS: [ColorSlot; 6] = [
-    ColorSlot { id: "bg", name: "Tło", default: 0x010207 },
-    ColorSlot { id: "sun", name: "Słońce", default: 0xf4a030 },
-    ColorSlot { id: "orbits", name: "Orbity", default: 0x262e42 },
-    ColorSlot { id: "rocky", name: "Planety skaliste", default: 0x4c90e2 },
-    ColorSlot { id: "giants", name: "Gazowe olbrzymy", default: 0xd8aa74 },
-    ColorSlot { id: "stars", name: "Gwiazdy i księżyce", default: 0xffffff },
+    ColorSlot { id: "bg", name: "Background", default: 0x010207 },
+    ColorSlot { id: "sun", name: "Sun", default: 0xf4a030 },
+    ColorSlot { id: "orbits", name: "Orbits", default: 0x262e42 },
+    ColorSlot { id: "rocky", name: "Rocky planets", default: 0x4c90e2 },
+    ColorSlot { id: "giants", name: "Gas giants", default: 0xd8aa74 },
+    ColorSlot { id: "stars", name: "Stars & moons", default: 0xffffff },
 ];
 
 #[derive(Clone, Copy)]
@@ -1438,11 +1438,11 @@ const AU_BANDS: usize = 10;
 const AU_RAMP: [char; AU_LV] = [' ', '\'', '\'', ':', '!', '|', '|'];
 
 static AURORA_SLOTS: [ColorSlot; 5] = [
-    ColorSlot { id: "bg", name: "Tło", default: 0x010208 },
-    ColorSlot { id: "low", name: "Zorza – dolna krawędź", default: 0x4cf0a0 },
-    ColorSlot { id: "high", name: "Zorza – górne promienie", default: 0x7452b8 },
-    ColorSlot { id: "mountains", name: "Góry", default: 0x070b13 },
-    ColorSlot { id: "stars", name: "Gwiazdy", default: 0xffffff },
+    ColorSlot { id: "bg", name: "Background", default: 0x010208 },
+    ColorSlot { id: "low", name: "Aurora – lower edge", default: 0x4cf0a0 },
+    ColorSlot { id: "high", name: "Aurora – upper rays", default: 0x7452b8 },
+    ColorSlot { id: "mountains", name: "Mountains", default: 0x070b13 },
+    ColorSlot { id: "stars", name: "Stars", default: 0xffffff },
 ];
 
 #[derive(Default)]
@@ -1682,12 +1682,12 @@ const P_SURF: [(u32, f32, usize); P_CLASSES] = [
 ];
 
 static PLANET_SLOTS: [ColorSlot; 6] = [
-    ColorSlot { id: "bg", name: "Tło", default: 0x010106 },
-    ColorSlot { id: "ocean", name: "Oceany", default: 0x1a4f9c },
-    ColorSlot { id: "land", name: "Lądy", default: 0x4c9a44 },
-    ColorSlot { id: "ice", name: "Lód i chmury", default: 0xecf2fa },
-    ColorSlot { id: "atmosphere", name: "Atmosfera", default: 0x6aa8ff },
-    ColorSlot { id: "stars", name: "Gwiazdy", default: 0xffffff },
+    ColorSlot { id: "bg", name: "Background", default: 0x010106 },
+    ColorSlot { id: "ocean", name: "Oceans", default: 0x1a4f9c },
+    ColorSlot { id: "land", name: "Land", default: 0x4c9a44 },
+    ColorSlot { id: "ice", name: "Ice & clouds", default: 0xecf2fa },
+    ColorSlot { id: "atmosphere", name: "Atmosphere", default: 0x6aa8ff },
+    ColorSlot { id: "stars", name: "Stars", default: 0xffffff },
 ];
 
 #[derive(Clone, Copy)]

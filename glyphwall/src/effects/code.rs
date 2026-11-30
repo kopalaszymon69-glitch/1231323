@@ -13,10 +13,10 @@ pub fn matrix() -> Box<dyn Effect> {
         chars: "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijkmnopqrstuvwxyz@#$%&*+=<>?!/\\|{}[]:;",
         kana: false,
         palette: &[
-            ColorSlot { id: "head", name: "Głowa strumienia", default: 0xC4F2CE },
-            ColorSlot { id: "tail", name: "Ogon", default: 0x3DB85A },
-            ColorSlot { id: "tail_end", name: "Koniec ogona", default: 0x002F0A },
-            ColorSlot { id: "bg", name: "Tło", default: 0x010502 },
+            ColorSlot { id: "head", name: "Stream head", default: 0xC4F2CE },
+            ColorSlot { id: "tail", name: "Tail", default: 0x3DB85A },
+            ColorSlot { id: "tail_end", name: "Tail end", default: 0x002F0A },
+            ColorSlot { id: "bg", name: "Background", default: 0x010502 },
         ],
         levels: 8,
         speed: (5.5, 14.0),
@@ -33,10 +33,10 @@ pub fn matrix_katakana() -> Box<dyn Effect> {
         chars: "0123456789",
         kana: true,
         palette: &[
-            ColorSlot { id: "head", name: "Głowa strumienia", default: 0xC2F6EA },
-            ColorSlot { id: "tail", name: "Ogon", default: 0x38B898 },
-            ColorSlot { id: "tail_end", name: "Koniec ogona", default: 0x002821 },
-            ColorSlot { id: "bg", name: "Tło", default: 0x010504 },
+            ColorSlot { id: "head", name: "Stream head", default: 0xC2F6EA },
+            ColorSlot { id: "tail", name: "Tail", default: 0x38B898 },
+            ColorSlot { id: "tail_end", name: "Tail end", default: 0x002821 },
+            ColorSlot { id: "bg", name: "Background", default: 0x010504 },
         ],
         levels: 8,
         speed: (4.0, 10.0),
@@ -53,11 +53,11 @@ pub fn red_alert() -> Box<dyn Effect> {
         chars: "0123456789ABCDEF#$%&*+=<>/\\|!?",
         kana: false,
         palette: &[
-            ColorSlot { id: "head", name: "Głowa strumienia", default: 0xD88A7C },
-            ColorSlot { id: "tail", name: "Ogon", default: 0x9E2C22 },
-            ColorSlot { id: "tail_end", name: "Koniec ogona", default: 0x200002 },
-            ColorSlot { id: "bg", name: "Tło", default: 0x050101 },
-            ColorSlot { id: "alert", name: "Napis ALERT", default: 0xE0604E },
+            ColorSlot { id: "head", name: "Stream head", default: 0xD88A7C },
+            ColorSlot { id: "tail", name: "Tail", default: 0x9E2C22 },
+            ColorSlot { id: "tail_end", name: "Tail end", default: 0x200002 },
+            ColorSlot { id: "bg", name: "Background", default: 0x050101 },
+            ColorSlot { id: "alert", name: "ALERT label", default: 0xE0604E },
         ],
         levels: 8,
         speed: (4.0, 10.0),
@@ -74,10 +74,10 @@ pub fn binary_falls() -> Box<dyn Effect> {
         chars: "01",
         kana: false,
         palette: &[
-            ColorSlot { id: "head", name: "Głowa strumienia", default: 0xBEEAFA },
-            ColorSlot { id: "tail", name: "Ogon", default: 0x3A9ED2 },
-            ColorSlot { id: "tail_end", name: "Koniec ogona", default: 0x00163E },
-            ColorSlot { id: "bg", name: "Tło", default: 0x01030A },
+            ColorSlot { id: "head", name: "Stream head", default: 0xBEEAFA },
+            ColorSlot { id: "tail", name: "Tail", default: 0x3A9ED2 },
+            ColorSlot { id: "tail_end", name: "Tail end", default: 0x00163E },
+            ColorSlot { id: "bg", name: "Background", default: 0x01030A },
         ],
         levels: 6,
         speed: (8.0, 16.0),
@@ -575,12 +575,12 @@ fn text_area(cols: usize, want: usize) -> (usize, usize) {
 /// Kolory: rodzaje tekstu (znak zachęty, polecenie, wynik, wynik przygaszony),
 /// środek linii skanowania i tło.
 const AM_COLORS: &[ColorSlot] = &[
-    ColorSlot { id: "prompt", name: "Znak zachęty", default: 0x9A6420 },
-    ColorSlot { id: "command", name: "Polecenia", default: 0xDDA040 },
-    ColorSlot { id: "output", name: "Wyniki", default: 0xB27622 },
-    ColorSlot { id: "output_dim", name: "Wyniki przygaszone", default: 0x7A5018 },
-    ColorSlot { id: "scanline", name: "Linia skanowania", default: 0x130B02 },
-    ColorSlot { id: "bg", name: "Tło", default: 0x0A0600 },
+    ColorSlot { id: "prompt", name: "Prompt", default: 0x9A6420 },
+    ColorSlot { id: "command", name: "Commands", default: 0xDDA040 },
+    ColorSlot { id: "output", name: "Output", default: 0xB27622 },
+    ColorSlot { id: "output_dim", name: "Output (dim)", default: 0x7A5018 },
+    ColorSlot { id: "scanline", name: "Scanline", default: 0x130B02 },
+    ColorSlot { id: "bg", name: "Background", default: 0x0A0600 },
 ];
 const AM_SCAN: usize = 4;
 const AM_BG: usize = 5;
@@ -1042,12 +1042,12 @@ impl Effect for Amber {
 // ===========================================================================
 
 const HX_COLORS: &[ColorSlot] = &[
-    ColorSlot { id: "offset", name: "Offsety", default: 0x435060 },
-    ColorSlot { id: "hex", name: "Bajty (hex)", default: 0x7A8BA4 },
-    ColorSlot { id: "ascii", name: "Znaki ASCII", default: 0x74B088 },
-    ColorSlot { id: "hl_text", name: "Podświetlenie – tekst", default: 0xD2E0F0 },
-    ColorSlot { id: "hl_bg", name: "Podświetlenie – tło", default: 0x1A2A3E },
-    ColorSlot { id: "bg", name: "Tło", default: 0x06080B },
+    ColorSlot { id: "offset", name: "Offsets", default: 0x435060 },
+    ColorSlot { id: "hex", name: "Bytes (hex)", default: 0x7A8BA4 },
+    ColorSlot { id: "ascii", name: "ASCII characters", default: 0x74B088 },
+    ColorSlot { id: "hl_text", name: "Highlight – text", default: 0xD2E0F0 },
+    ColorSlot { id: "hl_bg", name: "Highlight – background", default: 0x1A2A3E },
+    ColorSlot { id: "bg", name: "Background", default: 0x06080B },
 ];
 
 /// Kolory hex dumpu wyliczone ze slotów.
@@ -1338,11 +1338,11 @@ impl Effect for HexDump {
 // ===========================================================================
 
 const BL_COLORS: &[ColorSlot] = &[
-    ColorSlot { id: "text", name: "Tekst", default: 0xA7AEB5 },
-    ColorSlot { id: "ok", name: "Status OK", default: 0x4CB864 },
-    ColorSlot { id: "warn", name: "Status WARN", default: 0xCFAE4A },
-    ColorSlot { id: "accent", name: "Nazwa systemu", default: 0x6EA4D4 },
-    ColorSlot { id: "bg", name: "Tło", default: 0x060708 },
+    ColorSlot { id: "text", name: "Text", default: 0xA7AEB5 },
+    ColorSlot { id: "ok", name: "OK status", default: 0x4CB864 },
+    ColorSlot { id: "warn", name: "WARN status", default: 0xCFAE4A },
+    ColorSlot { id: "accent", name: "System name", default: 0x6EA4D4 },
+    ColorSlot { id: "bg", name: "Background", default: 0x060708 },
 ];
 
 /// Kolory logu wyliczone ze slotów.

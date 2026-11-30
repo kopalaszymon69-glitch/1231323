@@ -338,19 +338,19 @@ const RAIN_SPEED: [f32; 3] = [12.0, 19.0, 29.0];
 const RAIN_K: [[f32; 2]; 3] = [[0.28, 0.18], [0.53, 0.35], [1.0, 0.64]];
 
 const NIGHT_SLOTS: &[ColorSlot] = &[
-    ColorSlot { id: "bg", name: "Tło", default: 0x091020 },
-    ColorSlot { id: "rain", name: "Krople", default: 0x6683ad },
-    ColorSlot { id: "splash", name: "Rozbryzgi", default: 0x6a86ae },
-    ColorSlot { id: "ground", name: "Ziemia", default: 0x0f1828 },
-    ColorSlot { id: "city", name: "Budynki", default: 0x070b14 },
-    ColorSlot { id: "windows", name: "Okna", default: 0x2a2620 },
+    ColorSlot { id: "bg", name: "Background", default: 0x091020 },
+    ColorSlot { id: "rain", name: "Raindrops", default: 0x6683ad },
+    ColorSlot { id: "splash", name: "Splashes", default: 0x6a86ae },
+    ColorSlot { id: "ground", name: "Ground", default: 0x0f1828 },
+    ColorSlot { id: "city", name: "Buildings", default: 0x070b14 },
+    ColorSlot { id: "windows", name: "Windows", default: 0x2a2620 },
 ];
 const STORM_SLOTS: &[ColorSlot] = &[
-    ColorSlot { id: "bg", name: "Tło", default: 0x0a0d13 },
-    ColorSlot { id: "rain", name: "Krople", default: 0x7280a0 },
-    ColorSlot { id: "clouds", name: "Chmury", default: 0x30374a },
-    ColorSlot { id: "bolt", name: "Błyskawica", default: 0xe8eeff },
-    ColorSlot { id: "flash", name: "Rozbłysk nieba", default: 0x384462 },
+    ColorSlot { id: "bg", name: "Background", default: 0x0a0d13 },
+    ColorSlot { id: "rain", name: "Raindrops", default: 0x7280a0 },
+    ColorSlot { id: "clouds", name: "Clouds", default: 0x30374a },
+    ColorSlot { id: "bolt", name: "Lightning", default: 0xe8eeff },
+    ColorSlot { id: "flash", name: "Sky flash", default: 0x384462 },
 ];
 
 /// Kolory deszczu/burzy wyliczone ze slotów (w `init`).
@@ -895,10 +895,10 @@ pub fn blizzard() -> Box<dyn Effect> {
 }
 
 const BLIZ_SLOTS: &[ColorSlot] = &[
-    ColorSlot { id: "bg", name: "Tło", default: 0x181d25 },
-    ColorSlot { id: "flakes", name: "Płatki", default: 0xbcc6d4 },
-    ColorSlot { id: "drifts", name: "Zaspy", default: 0x4e596c },
-    ColorSlot { id: "haze", name: "Zamieć", default: 0x3a4250 },
+    ColorSlot { id: "bg", name: "Background", default: 0x181d25 },
+    ColorSlot { id: "flakes", name: "Flakes", default: 0xbcc6d4 },
+    ColorSlot { id: "drifts", name: "Snowdrifts", default: 0x4e596c },
+    ColorSlot { id: "haze", name: "Snow haze", default: 0x3a4250 },
 ];
 
 const HAZE_W: usize = 128;
@@ -1127,11 +1127,11 @@ pub fn winter_calm() -> Box<dyn Effect> {
 }
 
 const WC_SLOTS: &[ColorSlot] = &[
-    ColorSlot { id: "bg", name: "Tło", default: 0x0a1120 },
-    ColorSlot { id: "snow", name: "Śnieg", default: 0x8c9bb2 },
-    ColorSlot { id: "flakes", name: "Płatki", default: 0xc2cede },
-    ColorSlot { id: "trees", name: "Świerki", default: 0x050a12 },
-    ColorSlot { id: "stars", name: "Gwiazdy", default: 0x696f80 },
+    ColorSlot { id: "bg", name: "Background", default: 0x0a1120 },
+    ColorSlot { id: "snow", name: "Snow", default: 0x8c9bb2 },
+    ColorSlot { id: "flakes", name: "Flakes", default: 0xc2cede },
+    ColorSlot { id: "trees", name: "Spruces", default: 0x050a12 },
+    ColorSlot { id: "stars", name: "Stars", default: 0x696f80 },
 ];
 /// Jasność płatków w warstwach względem tła.
 const WC_K: [f32; 3] = [0.39, 0.7, 1.0];
@@ -1352,12 +1352,12 @@ pub fn ocean() -> Box<dyn Effect> {
 }
 
 const OCEAN_SLOTS: &[ColorSlot] = &[
-    ColorSlot { id: "bg", name: "Tło", default: 0x080d1a },
-    ColorSlot { id: "water", name: "Woda", default: 0x0c1426 },
-    ColorSlot { id: "waves", name: "Fale", default: 0x37588a },
-    ColorSlot { id: "foam", name: "Piana", default: 0x8094b2 },
-    ColorSlot { id: "moon", name: "Księżyc", default: 0xd8d4c2 },
-    ColorSlot { id: "stars", name: "Gwiazdy", default: 0xa1aac3 },
+    ColorSlot { id: "bg", name: "Background", default: 0x080d1a },
+    ColorSlot { id: "water", name: "Water", default: 0x0c1426 },
+    ColorSlot { id: "waves", name: "Waves", default: 0x37588a },
+    ColorSlot { id: "foam", name: "Foam", default: 0x8094b2 },
+    ColorSlot { id: "moon", name: "Moon", default: 0xd8d4c2 },
+    ColorSlot { id: "stars", name: "Stars", default: 0xa1aac3 },
 ];
 
 /// Parametry wiersza wody.
@@ -1589,12 +1589,12 @@ pub fn campfire() -> Box<dyn Effect> {
 }
 
 const FIRE_SLOTS: &[ColorSlot] = &[
-    ColorSlot { id: "bg", name: "Tło", default: 0x040303 },
-    ColorSlot { id: "flame", name: "Płomień", default: 0xe68a20 },
-    ColorSlot { id: "core", name: "Rdzeń ognia", default: 0xfcecb4 },
-    ColorSlot { id: "embers", name: "Żar", default: 0xc4460a },
-    ColorSlot { id: "sparks", name: "Iskry", default: 0xffd27a },
-    ColorSlot { id: "logs", name: "Polana", default: 0x4c2e18 },
+    ColorSlot { id: "bg", name: "Background", default: 0x040303 },
+    ColorSlot { id: "flame", name: "Flame", default: 0xe68a20 },
+    ColorSlot { id: "core", name: "Fire core", default: 0xfcecb4 },
+    ColorSlot { id: "embers", name: "Embers", default: 0xc4460a },
+    ColorSlot { id: "sparks", name: "Sparks", default: 0xffd27a },
+    ColorSlot { id: "logs", name: "Logs", default: 0x4c2e18 },
 ];
 
 /// Liczba poziomów palety ognia.
@@ -1890,12 +1890,12 @@ pub fn meadow() -> Box<dyn Effect> {
 }
 
 const MEADOW_SLOTS: &[ColorSlot] = &[
-    ColorSlot { id: "bg", name: "Tło", default: 0x090b18 },
-    ColorSlot { id: "dusk", name: "Zmierzch", default: 0x1e1626 },
-    ColorSlot { id: "stars", name: "Gwiazdy", default: 0x707688 },
-    ColorSlot { id: "grass", name: "Trawa", default: 0x47783a },
-    ColorSlot { id: "flowers", name: "Kwiaty", default: 0xc06878 },
-    ColorSlot { id: "flowers2", name: "Kwiaty 2", default: 0xd0b048 },
+    ColorSlot { id: "bg", name: "Background", default: 0x090b18 },
+    ColorSlot { id: "dusk", name: "Dusk", default: 0x1e1626 },
+    ColorSlot { id: "stars", name: "Stars", default: 0x707688 },
+    ColorSlot { id: "grass", name: "Grass", default: 0x47783a },
+    ColorSlot { id: "flowers", name: "Flowers", default: 0xc06878 },
+    ColorSlot { id: "flowers2", name: "Flowers 2", default: 0xd0b048 },
 ];
 
 #[derive(Clone, Copy)]
@@ -2057,11 +2057,11 @@ pub fn fireflies() -> Box<dyn Effect> {
 }
 
 const FLY_SLOTS: &[ColorSlot] = &[
-    ColorSlot { id: "bg", name: "Tło", default: 0x080d12 },
-    ColorSlot { id: "flies", name: "Świetliki", default: 0xd4ee6c },
-    ColorSlot { id: "glow", name: "Poświata", default: 0x2e4212 },
-    ColorSlot { id: "forest", name: "Las", default: 0x030605 },
-    ColorSlot { id: "stars", name: "Gwiazdy", default: 0x4d515e },
+    ColorSlot { id: "bg", name: "Background", default: 0x080d12 },
+    ColorSlot { id: "flies", name: "Fireflies", default: 0xd4ee6c },
+    ColorSlot { id: "glow", name: "Glow", default: 0x2e4212 },
+    ColorSlot { id: "forest", name: "Forest", default: 0x030605 },
+    ColorSlot { id: "stars", name: "Stars", default: 0x4d515e },
 ];
 
 #[derive(Clone, Copy)]
@@ -2222,11 +2222,11 @@ pub fn fog() -> Box<dyn Effect> {
 }
 
 const FOG_SLOTS: &[ColorSlot] = &[
-    ColorSlot { id: "bg", name: "Tło", default: 0x0e1115 },
-    ColorSlot { id: "fog", name: "Mgła", default: 0x383d44 },
-    ColorSlot { id: "mist", name: "Drobinki mgły", default: 0x6c7279 },
-    ColorSlot { id: "trees", name: "Drzewa", default: 0x07090b },
-    ColorSlot { id: "moon", name: "Poświata księżyca", default: 0x23272d },
+    ColorSlot { id: "bg", name: "Background", default: 0x0e1115 },
+    ColorSlot { id: "fog", name: "Fog", default: 0x383d44 },
+    ColorSlot { id: "mist", name: "Mist particles", default: 0x6c7279 },
+    ColorSlot { id: "trees", name: "Trees", default: 0x07090b },
+    ColorSlot { id: "moon", name: "Moon glow", default: 0x23272d },
 ];
 
 /// Wymiary tekstury szumu (potęgi dwójki – szybkie zawijanie maską).
@@ -2402,11 +2402,11 @@ pub fn autumn_leaves() -> Box<dyn Effect> {
 }
 
 const AUTUMN_SLOTS: &[ColorSlot] = &[
-    ColorSlot { id: "bg", name: "Tło", default: 0x110c10 },
-    ColorSlot { id: "leaves", name: "Liście", default: 0xc8641e },
-    ColorSlot { id: "leaves2", name: "Liście 2", default: 0xb03c20 },
-    ColorSlot { id: "leaves3", name: "Liście 3", default: 0xd49a2a },
-    ColorSlot { id: "crown", name: "Korona drzew", default: 0x0e0807 },
+    ColorSlot { id: "bg", name: "Background", default: 0x110c10 },
+    ColorSlot { id: "leaves", name: "Leaves", default: 0xc8641e },
+    ColorSlot { id: "leaves2", name: "Leaves 2", default: 0xb03c20 },
+    ColorSlot { id: "leaves3", name: "Leaves 3", default: 0xd49a2a },
+    ColorSlot { id: "crown", name: "Tree canopy", default: 0x0e0807 },
 ];
 
 /// Liść widziany "z przodu" (gwiazdka przypomina liść klonu).

@@ -15,7 +15,7 @@ pub enum Overlay {
 
 /// (id w ustawieniach, nazwa w menu)
 pub const OVERLAYS: &[(&str, &str)] =
-    &[("none", "Brak (0% CPU)"), ("rain", "Deszcz znaków (Matrix)"), ("flicker", "Delikatne migotanie"), ("waves", "Powolne fale")];
+    &[("none", "None (0% CPU)"), ("rain", "Character rain (Matrix)"), ("flicker", "Gentle flicker"), ("waves", "Slow waves")];
 
 impl Overlay {
     pub fn from_id(s: &str) -> Overlay {

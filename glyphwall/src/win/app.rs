@@ -181,7 +181,7 @@ impl App {
                 let (cfg, err) = Config::load(&self.paths.config);
                 self.cfg = cfg;
                 if let Some(e) = err {
-                    self.balloon("Błąd w pliku ustawień", &e, true);
+                    self.balloon("Settings file error", &e, true);
                 }
                 self.apply();
             }
@@ -236,7 +236,7 @@ impl App {
             Cmd::ShowMenu => {}
             Cmd::Exit => self.exit(),
             Cmd::OpenFile(p) => self.open_file(&p),
-            Cmd::Ping => self.balloon("Glyphwall już działa", "Ikona programu jest w zasobniku obok zegara (czasem pod strzałką ^).", false),
+            Cmd::Ping => self.balloon("Glyphwall is already running", "Its icon is in the system tray next to the clock (sometimes under the ^ arrow).", false),
         }
     }
 
@@ -253,7 +253,7 @@ impl App {
             let _ = AllowSetForegroundWindow(ASFW_ANY);
         }
         if let Err(e) = std::process::Command::new(exe_path()).arg("--pick").spawn() {
-            self.balloon("Błąd", &format!("Nie udało się otworzyć okna wyboru pliku: {e}"), true);
+            self.balloon("Error", &format!("Could not open the file picker: {e}"), true);
         }
     }
 
@@ -275,7 +275,7 @@ impl App {
             };
             if let Err(e) = check {
                 let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                self.balloon("Nie można użyć tego pliku", &format!("{name}: {e}"), true);
+                self.balloon("This file cannot be used", &format!("{name}: {e}"), true);
                 trim_memory();
                 return;
             }
@@ -316,7 +316,7 @@ impl App {
                     Ok(w) => Ok(w),
                     Err(e) => {
                         log(&format!("Animacja niedostępna: {e}"));
-                        self.balloon("Nie udało się uruchomić animacji", &format!("{e}. Ustawiam tapetę statyczną."), true);
+                        self.balloon("Could not start the animation", &format!("{e}. Switching to a static wallpaper."), true);
                         self.apply_static().map(|w| {
                             self.static_active = true;
                             w
@@ -329,13 +329,13 @@ impl App {
         match r {
             Ok(warnings) => {
                 if !warnings.is_empty() {
-                    self.balloon("Część tapet nie została wczytana", &warnings.join("\n"), true);
+                    self.balloon("Some wallpapers could not be loaded", &warnings.join("\n"), true);
                 }
                 log(&format!("Tapeta ustawiona w {} ms ({:?})", t0.elapsed().as_millis(), self.cfg.mode));
             }
             Err(e) => {
                 log(&format!("Błąd: {e}"));
-                self.balloon("Nie udało się ustawić tapety", &e, true);
+                self.balloon("Could not set the wallpaper", &e, true);
             }
         }
         self.update_tip();
@@ -400,8 +400,8 @@ impl App {
             Source::File { .. } => {
                 let d = Config::default();
                 let entries = vec![
-                    colors::Entry { id: "fg".into(), name: "Znaki (tryb jednokolorowy)".into(), color: self.cfg.fg(), default: d.fg() },
-                    colors::Entry { id: "bg".into(), name: "Tło".into(), color: self.cfg.bg(), default: d.bg() },
+                    colors::Entry { id: "fg".into(), name: "Characters (single-color mode)".into(), color: self.cfg.fg(), default: d.fg() },
+                    colors::Entry { id: "bg".into(), name: "Background".into(), color: self.cfg.bg(), default: d.bg() },
                 ];
                 ("__file".to_string(), self.source_name(), entries)
             }
@@ -551,7 +551,7 @@ impl App {
             Source::Builtin { id } => builtin::name_of(id).to_string(),
             Source::File { path } => Path::new(path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
         };
-        let state = if self.flags.manual { " (pauza)" } else { "" };
+        let state = if self.flags.manual { " (paused)" } else { "" };
         self.tray.set_tip(&format!("Glyphwall – {name}{state}"));
     }
 
@@ -653,8 +653,8 @@ impl App {
                         self.state.save(&self.paths.state);
                         self.static_active = false;
                         self.balloon(
-                            "Tapeta zmieniona w ustawieniach Windows",
-                            "Glyphwall nie będzie jej nadpisywać. Aby wrócić do ASCII, wybierz tapetę z menu.",
+                            "Wallpaper changed in Windows settings",
+                            "Glyphwall will not overwrite it. To go back to ASCII, pick a wallpaper from the menu.",
                             false,
                         );
                     }
@@ -935,11 +935,11 @@ pub fn run(paths: Paths, file_arg: Option<String>) {
             a.add_tray();
             a.save_cfg();
             if let Some(e) = cfg_err {
-                a.balloon("Błąd w pliku ustawień", &e, true);
+                a.balloon("Settings file error", &e, true);
             } else if first_run {
                 a.balloon(
-                    "Glyphwall działa",
-                    "Kliknij PRAWYM przyciskiem myszy ikonę programu w zasobniku (obok zegara), aby wybrać obraz.",
+                    "Glyphwall is running",
+                    "RIGHT-click the Glyphwall icon in the system tray (next to the clock) to choose a wallpaper.",
                     false,
                 );
             }

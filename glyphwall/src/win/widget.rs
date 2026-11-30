@@ -27,12 +27,12 @@ pub enum Btn {
     Menu,
 }
 
-const BG: u32 = 0x14171B;
-const BORDER: u32 = 0x2A3037;
-const HOVER: u32 = 0x262C33;
-const ICON: u32 = 0xC9D1D9;
-const LABEL: u32 = 0x9AA4AE;
-const ACCENT: u32 = 0x33FF66;
+const BG: u32 = 0x0E0E0E;
+const BORDER: u32 = 0x1E1E1E;
+const HOVER: u32 = 0x242424;
+const ICON: u32 = 0x9A9A9A;
+const ICON_HOT: u32 = 0xE6E6E6;
+const LABEL: u32 = 0x7A7A7A;
 
 struct State {
     hwnd: HWND,
@@ -59,9 +59,9 @@ fn s(v: f32, scale: f32) -> i32 {
 
 fn layout(st: &mut State, hdc: HDC) {
     let sc = st.scale;
-    let pad = s(5.0, sc);
-    let b = s(26.0, sc);
-    let gap = s(3.0, sc);
+    let pad = s(3.0, sc);
+    let b = s(20.0, sc);
+    let gap = s(1.0, sc);
     // Szerokość nazwy tapety.
     let font = label_font(sc);
     let old = unsafe { SelectObject(hdc, font.into()) };
@@ -72,7 +72,7 @@ fn layout(st: &mut State, hdc: HDC) {
         SelectObject(hdc, old);
         let _ = DeleteObject(font.into());
     }
-    let lw = sz.cx.clamp(s(70.0, sc), s(190.0, sc)) + s(12.0, sc);
+    let lw = sz.cx.clamp(s(56.0, sc), s(140.0, sc)) + s(10.0, sc);
     let mut x = pad;
     let y = pad;
     let mut rects = Vec::new();
@@ -84,7 +84,7 @@ fn layout(st: &mut State, hdc: HDC) {
     let label = RECT { left: x, top: y, right: x + lw, bottom: y + b };
     x += lw + gap;
     put(Btn::Next, &mut x);
-    x += s(6.0, sc);
+    x += s(3.0, sc);
     put(Btn::Pause, &mut x);
     put(Btn::Colors, &mut x);
     put(Btn::Menu, &mut x);
@@ -98,7 +98,7 @@ fn label_font(sc: f32) -> HFONT {
     let face = wide("Segoe UI");
     unsafe {
         CreateFontW(
-            -s(12.0, sc),
+            -s(11.0, sc),
             0,
             0,
             0,
@@ -161,32 +161,38 @@ fn paint(st: &State, hdc: HDC) {
                 fill(mem, r, HOVER);
             }
             let (cx, cy) = ((r.left + r.right) / 2, (r.top + r.bottom) / 2);
-            let u = s(5.0, sc);
-            let col = if st.hover == Some(*btn) { 0xFFFFFF } else { ICON };
+            let u = s(3.5, sc).max(2);
+            let col = if st.hover == Some(*btn) { ICON_HOT } else { ICON };
             match btn {
                 Btn::Prev => poly(mem, &[POINT { x: cx + u / 2, y: cy - u }, POINT { x: cx + u / 2, y: cy + u }, POINT { x: cx - u, y: cy }], col),
                 Btn::Next => poly(mem, &[POINT { x: cx - u / 2, y: cy - u }, POINT { x: cx - u / 2, y: cy + u }, POINT { x: cx + u, y: cy }], col),
                 Btn::Pause => {
                     if st.paused {
-                        poly(mem, &[POINT { x: cx - u / 2, y: cy - u }, POINT { x: cx - u / 2, y: cy + u }, POINT { x: cx + u, y: cy }], ACCENT);
+                        poly(mem, &[POINT { x: cx - u / 2, y: cy - u }, POINT { x: cx - u / 2, y: cy + u }, POINT { x: cx + u, y: cy }], ICON_HOT);
                     } else {
-                        let bw = s(3.0, sc).max(2);
-                        fill(mem, &RECT { left: cx - bw - s(1.5, sc), top: cy - u, right: cx - s(1.5, sc), bottom: cy + u }, col);
-                        fill(mem, &RECT { left: cx + s(1.5, sc), top: cy - u, right: cx + bw + s(1.5, sc), bottom: cy + u }, col);
+                        let bw = s(2.0, sc).max(1);
+                        let g = s(1.5, sc).max(1);
+                        fill(mem, &RECT { left: cx - bw - g, top: cy - u, right: cx - g, bottom: cy + u }, col);
+                        fill(mem, &RECT { left: cx + g, top: cy - u, right: cx + bw + g, bottom: cy + u }, col);
                     }
                 }
                 Btn::Colors => {
-                    let rr = s(2.6, sc).max(2);
-                    dot(mem, cx - s(4.0, sc), cy + s(2.0, sc), rr, 0xFF5577);
-                    dot(mem, cx + s(4.0, sc), cy + s(2.0, sc), rr, 0x33FF66);
-                    dot(mem, cx, cy - s(4.0, sc), rr, 0x55AAFF);
+                    // Kółko: lewa połowa pełna, prawa pusta (◐).
+                    let rr = s(4.5, sc).max(3);
+                    dot(mem, cx, cy, rr, col);
+                    dot(mem, cx, cy, rr - s(1.2, sc).max(1), if st.hover == Some(*btn) { HOVER } else { BG });
+                    fill(mem, &RECT { left: cx - rr + 1, top: cy - rr + 1, right: cx, bottom: cy + rr }, col);
+                    dot(mem, cx, cy, rr - s(1.2, sc).max(1), if st.hover == Some(*btn) { HOVER } else { BG });
+                    poly(
+                        mem,
+                        &[POINT { x: cx, y: cy - rr + 1 }, POINT { x: cx, y: cy + rr - 1 }, POINT { x: cx - rr + 2, y: cy + rr / 2 }, POINT { x: cx - rr + 1, y: cy }, POINT { x: cx - rr + 2, y: cy - rr / 2 }],
+                        col,
+                    );
                 }
                 Btn::Menu => {
-                    let lw = s(11.0, sc);
-                    let th = s(1.6, sc).max(1);
+                    let d = s(1.3, sc).max(1);
                     for k in -1..=1 {
-                        let yy = cy + k * s(4.0, sc);
-                        fill(mem, &RECT { left: cx - lw / 2, top: yy - th / 2, right: cx + lw / 2 + 1, bottom: yy - th / 2 + th }, col);
+                        dot(mem, cx + k * s(4.0, sc), cy, d, col);
                     }
                 }
             }
@@ -317,7 +323,7 @@ pub fn show(host: &Host, name: &str, paused: bool, on_click: fn(Btn)) {
         let sdc = GetDC(None);
         layout(&mut st, sdc);
         ReleaseDC(None, sdc);
-        let margin = s(10.0, scale);
+        let margin = s(8.0, scale);
         let mut pt = POINT { x: mi.rcWork.right - st.w - margin, y: mi.rcWork.bottom - st.h - margin };
         let _ = ScreenToClient(host.icons_parent, &mut pt);
         let hinst = GetModuleHandleW(None).unwrap_or_default();
@@ -325,7 +331,7 @@ pub fn show(host: &Host, name: &str, paused: bool, on_click: fn(Btn)) {
         let Ok(hwnd) = CreateWindowExW(
             ex,
             CLASS,
-            w!("Glyphwall – przyciski"),
+            w!("Glyphwall – buttons"),
             WS_CHILD | WS_CLIPSIBLINGS,
             pt.x,
             pt.y,
@@ -338,8 +344,8 @@ pub fn show(host: &Host, name: &str, paused: bool, on_click: fn(Btn)) {
         ) else {
             return;
         };
-        let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), 238, LWA_ALPHA);
-        let rgn = CreateRoundRectRgn(0, 0, st.w + 1, st.h + 1, s(12.0, scale), s(12.0, scale));
+        let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), 225, LWA_ALPHA);
+        let rgn = CreateRoundRectRgn(0, 0, st.w + 1, st.h + 1, s(8.0, scale), s(8.0, scale));
         SetWindowRgn(hwnd, Some(rgn), false);
         // Nad ikonami pulpitu.
         let _ = SetWindowPos(hwnd, Some(HWND_TOP), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
@@ -379,7 +385,7 @@ pub fn update(name: &str, paused: bool) {
                 let mut pt = POINT { x: r.left - (st.w - old_w), y: r.top };
                 let _ = ScreenToClient(parent, &mut pt);
                 let _ = SetWindowPos(st.hwnd, None, pt.x, pt.y, st.w, st.h, SWP_NOZORDER | SWP_NOACTIVATE);
-                let rgn = CreateRoundRectRgn(0, 0, st.w + 1, st.h + 1, s(12.0, st.scale), s(12.0, st.scale));
+                let rgn = CreateRoundRectRgn(0, 0, st.w + 1, st.h + 1, s(8.0, st.scale), s(8.0, st.scale));
                 SetWindowRgn(st.hwnd, Some(rgn), false);
             }
         }

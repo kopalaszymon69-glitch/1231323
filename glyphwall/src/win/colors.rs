@@ -185,7 +185,7 @@ pub fn open(title: &str, key: String, entries: Vec<Entry>, on_change: OnChange) 
         let x = (mi.rcWork.left + mi.rcWork.right - ww) / 2;
         let y = (mi.rcWork.top + mi.rcWork.bottom - wh) / 2;
         let hinst = GetModuleHandleW(None).unwrap_or_default();
-        let t = wide(&format!("Kolory – {title}"));
+        let t = wide(&format!("Colors – {title}"));
         let Ok(hwnd) = CreateWindowExW(WINDOW_EX_STYLE(0), CLASS, PCWSTR(t.as_ptr()), style, x, y, ww, wh, None, None, Some(hinst.into()), None) else {
             return;
         };
@@ -227,9 +227,9 @@ pub fn open(title: &str, key: String, entries: Vec<Entry>, on_change: OnChange) 
             h
         };
         let info = if entries.is_empty() {
-            "Ta tapeta nie ma kolorów do zmiany."
+            "This wallpaper has no colors to change."
         } else {
-            "Kliknij kolorowy prostokąt, żeby zmienić kolor. Zmiana działa od razu."
+            "Click a color swatch to change it. Changes apply instantly."
         };
         mk(w!("STATIC"), info, WINDOW_STYLE(0), s(16), s(14), cw - s(32), s(40), 0);
         let mut swatches = Vec::new();
@@ -241,8 +241,8 @@ pub fn open(title: &str, key: String, entries: Vec<Entry>, on_change: OnChange) 
             hex.push(mk(w!("STATIC"), &to_hex(e.color), WINDOW_STYLE(0x200), s(292), y, s(80), s(26), 0));
         }
         let by = ch - s(42);
-        mk(w!("BUTTON"), "Przywróć domyślne", WINDOW_STYLE(BS_PUSHBUTTON as u32), s(16), by, s(160), s(30), ID_RESET);
-        mk(w!("BUTTON"), "Zamknij", WINDOW_STYLE(BS_PUSHBUTTON as u32), cw - s(116), by, s(100), s(30), ID_CLOSE);
+        mk(w!("BUTTON"), "Restore defaults", WINDOW_STYLE(BS_PUSHBUTTON as u32), s(16), by, s(160), s(30), ID_RESET);
+        mk(w!("BUTTON"), "Close", WINDOW_STYLE(BS_PUSHBUTTON as u32), cw - s(116), by, s(100), s(30), ID_CLOSE);
         ST.with(|st| {
             *st.borrow_mut() = Some(State { hwnd, key, entries, swatches, hex, on_change, font, custom: [COLORREF(0xFFFFFF); 16] })
         });

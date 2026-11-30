@@ -12,7 +12,7 @@ pub fn font_px(cfg: &Config, dpi: u32) -> i32 {
 }
 
 pub fn make_atlas(cfg: &Config, px: i32) -> Result<Atlas, String> {
-    let g = GdiGlyphs::new(&cfg.font, px).ok_or("Nie udało się utworzyć czcionki")?;
+    let g = GdiGlyphs::new(&cfg.font, px).ok_or("Could not create the font")?;
     Ok(Atlas::new(Box::new(g)))
 }
 

@@ -9,18 +9,18 @@ pub struct Charset {
 }
 
 pub const CHARSETS: &[Charset] = &[
-    Charset { id: "standard", name: "Standardowy  ( .:-=+*#%@)", chars: " .:-=+*#%@" },
+    Charset { id: "standard", name: "Standard  ( .:-=+*#%@)", chars: " .:-=+*#%@" },
     Charset {
         id: "detailed",
-        name: "Szczegółowy (70 znaków)",
+        name: "Detailed (70 characters)",
         chars: " .'`^\",:;Il!i><~+_-?][}{1)(|\\/tfjrxnuvczXYUJCLQ0OZmwqpdbkhao*#MW&8%B@$",
     },
-    Charset { id: "blocks", name: "Bloki  ( ░▒▓█)", chars: " ░▒▓█" },
-    Charset { id: "simple", name: "Prosty  ( .oO@)", chars: " .oO@" },
-    Charset { id: "dots", name: "Kropki  ( ·•●)", chars: " ·:•●" },
-    Charset { id: "binary", name: "Binarny  (01)", chars: " .01" },
-    Charset { id: "lines", name: "Kreski  ( -=≡#)", chars: " -=≡#" },
-    Charset { id: "letters", name: "Litery", chars: " ilcoaeszxwmBWM" },
+    Charset { id: "blocks", name: "Blocks  ( ░▒▓█)", chars: " ░▒▓█" },
+    Charset { id: "simple", name: "Simple  ( .oO@)", chars: " .oO@" },
+    Charset { id: "dots", name: "Dots  ( ·•●)", chars: " ·:•●" },
+    Charset { id: "binary", name: "Binary  (01)", chars: " .01" },
+    Charset { id: "lines", name: "Lines  ( -=≡#)", chars: " -=≡#" },
+    Charset { id: "letters", name: "Letters", chars: " ilcoaeszxwmBWM" },
 ];
 
 pub const CUSTOM_ID: &str = "custom";

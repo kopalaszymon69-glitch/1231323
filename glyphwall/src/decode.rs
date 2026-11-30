@@ -14,7 +14,7 @@ pub enum Kind {
 }
 
 pub fn detect(path: &Path) -> Result<Kind, String> {
-    let data = fs::read(path).map_err(|e| format!("Nie można otworzyć pliku: {e}"))?;
+    let data = fs::read(path).map_err(|e| format!("Cannot open the file: {e}"))?;
     Ok(detect_bytes(&data, path))
 }
 
@@ -38,7 +38,7 @@ fn detect_bytes(data: &[u8], path: &Path) -> Kind {
 
 /// Wczytuje obraz (dla GIF – pierwszą klatkę).
 pub fn load_image(path: &Path) -> Result<Image, String> {
-    let data = fs::read(path).map_err(|e| format!("Nie można otworzyć pliku: {e}"))?;
+    let data = fs::read(path).map_err(|e| format!("Cannot open the file: {e}"))?;
     match detect_bytes(&data, path) {
         Kind::Png => decode_png(&data),
         Kind::Jpeg => decode_jpeg(&data),
@@ -48,18 +48,18 @@ pub fn load_image(path: &Path) -> Result<Image, String> {
                 first = Some(img.clone());
                 false
             })?;
-            first.ok_or_else(|| "Plik GIF nie zawiera klatek".to_string())
+            first.ok_or_else(|| "The GIF file has no frames".to_string())
         }
         Kind::Text => Err("To nie jest obraz PNG/JPG/GIF".into()),
     }
 }
 
 fn decode_png(data: &[u8]) -> Result<Image, String> {
-    let err = |e: png::DecodingError| format!("Błąd PNG: {e}");
+    let err = |e: png::DecodingError| format!("PNG error: {e}");
     let mut dec = png::Decoder::new(BufReader::new(Cursor::new(data)));
     dec.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
     let mut reader = dec.read_info().map_err(err)?;
-    let size = reader.output_buffer_size().ok_or("PNG jest zbyt duży")?;
+    let size = reader.output_buffer_size().ok_or("The PNG is too large")?;
     let mut buf = vec![0u8; size];
     let info = reader.next_frame(&mut buf).map_err(err)?;
     let (w, h) = (info.width as usize, info.height as usize);
@@ -68,7 +68,7 @@ fn decode_png(data: &[u8]) -> Result<Image, String> {
         png::ColorType::GrayscaleAlpha => 2,
         png::ColorType::Rgb => 3,
         png::ColorType::Rgba => 4,
-        png::ColorType::Indexed => return Err("Nieobsługiwany format PNG".into()),
+        png::ColorType::Indexed => return Err("Unsupported PNG format".into()),
     };
     let mut px = Vec::with_capacity(w * h);
     for y in 0..h {
@@ -92,11 +92,11 @@ fn decode_jpeg(data: &[u8]) -> Result<Image, String> {
     use zune_jpeg::zune_core::options::DecoderOptions;
     let opts = DecoderOptions::default().jpeg_set_out_colorspace(ColorSpace::RGB).set_max_width(20000).set_max_height(20000);
     let mut dec = zune_jpeg::JpegDecoder::new_with_options(data, opts);
-    let pix = dec.decode().map_err(|e| format!("Błąd JPG: {e:?}"))?;
-    let info = dec.info().ok_or("Błąd JPG: brak informacji o obrazie")?;
+    let pix = dec.decode().map_err(|e| format!("JPG error: {e:?}"))?;
+    let info = dec.info().ok_or("JPG error: missing image information")?;
     let (w, h) = (info.width as usize, info.height as usize);
     if pix.len() < w * h * 3 {
-        return Err("Błąd JPG: niekompletne dane".into());
+        return Err("JPG error: incomplete data".into());
     }
     let px = pix.chunks_exact(3).take(w * h).map(|p| 0xFF000000 | (p[0] as u32) << 16 | (p[1] as u32) << 8 | p[2] as u32).collect();
     let img = Image { w, h, px };
@@ -157,7 +157,7 @@ fn apply_orientation(img: Image, o: u16) -> Image {
 /// Dekoduje kolejne klatki GIF-a (z poprawnym nakładaniem klatek).
 /// `on_frame(obraz, czas_klatki_ms)` zwraca `false`, żeby przerwać.
 pub fn decode_gif(data: &[u8], mut on_frame: impl FnMut(&Image, u32) -> bool) -> Result<(), String> {
-    let err = |e: gif::DecodingError| format!("Błąd GIF: {e}");
+    let err = |e: gif::DecodingError| format!("GIF error: {e}");
     let mut opts = gif::DecodeOptions::new();
     opts.set_color_output(gif::ColorOutput::RGBA);
     let mut dec = opts.read_info(Cursor::new(data)).map_err(err)?;
@@ -223,11 +223,11 @@ pub fn decode_gif(data: &[u8], mut on_frame: impl FnMut(&Image, u32) -> bool) ->
 
 /// Wczytuje ASCII art z pliku .txt (UTF-8, UTF-16, CP437 albo CP1250).
 pub fn load_text(path: &Path) -> Result<Vec<Vec<char>>, String> {
-    let data = fs::read(path).map_err(|e| format!("Nie można otworzyć pliku: {e}"))?;
+    let data = fs::read(path).map_err(|e| format!("Cannot open the file: {e}"))?;
     let text = decode_text(&data);
     let lines = text_to_lines(&text);
     if lines.is_empty() {
-        return Err("Plik tekstowy jest pusty".into());
+        return Err("The text file is empty".into());
     }
     Ok(lines)
 }

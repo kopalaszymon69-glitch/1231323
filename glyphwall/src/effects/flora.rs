@@ -7,33 +7,33 @@ use crate::color;
 use crate::grid::{Cell, Grid};
 
 pub fn bloom() -> Box<dyn Effect> {
-    Box::new(Placeholder("Rozkwitający kwiat"))
+    Box::new(Placeholder("Blooming Flower"))
 }
 
 pub fn halftone_blossoms() -> Box<dyn Effect> {
-    Box::new(Placeholder("Kwiaty wiśni w rastrze"))
+    Box::new(Placeholder("Halftone Blossoms"))
 }
 
 pub fn higanbana() -> Box<dyn Effect> {
-    Box::new(Placeholder("Pajęcze lilie"))
+    Box::new(Placeholder("Spider Lilies"))
 }
 
 pub fn rose_halftone() -> Box<dyn Effect> {
-    Box::new(Placeholder("Róża w rastrze"))
+    Box::new(Placeholder("Halftone Rose"))
 }
 
 pub fn lotus() -> Box<dyn Effect> {
-    Box::new(Placeholder("Lotos na wodzie"))
+    Box::new(Placeholder("Lotus Pond"))
 }
 
 pub fn wisteria() -> Box<dyn Effect> {
-    Box::new(Placeholder("Glicynia"))
+    Box::new(Placeholder("Wisteria"))
 }
 
 pub fn dandelion() -> Box<dyn Effect> {
-    Box::new(Placeholder("Dmuchawiec"))
+    Box::new(Placeholder("Dandelion"))
 }
 
 pub fn butterflies() -> Box<dyn Effect> {
-    Box::new(Placeholder("Motyle"))
+    Box::new(Placeholder("Butterflies"))
 }

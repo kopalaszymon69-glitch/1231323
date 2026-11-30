@@ -169,11 +169,11 @@ macro_rules! color_api {
 const PL_N: usize = 16;
 
 const PL_COLORS: [ColorSlot; 5] = [
-    slot("c1", "Kolor 1", 0x26388a),
-    slot("c2", "Kolor 2", 0x50b4a8),
-    slot("c3", "Kolor 3", 0x60389a),
-    slot("c4", "Kolor 4", 0xdc8c78),
-    slot("bg", "Tło", 0x141a3c),
+    slot("c1", "Color 1", 0x26388a),
+    slot("c2", "Color 2", 0x50b4a8),
+    slot("c3", "Color 3", 0x60389a),
+    slot("c4", "Color 4", 0xdc8c78),
+    slot("bg", "Background", 0x141a3c),
 ];
 
 #[derive(Default)]
@@ -287,9 +287,9 @@ impl Effect for Plasma {
 const TU_L: usize = 12;
 
 const TU_COLORS: [ColorSlot; 3] = [
-    slot("tile1", "Kafelki jasne", 0x4cb4c8),
-    slot("tile2", "Kafelki ciemne", 0x3c44b0),
-    slot("bg", "Tło", 0x020309),
+    slot("tile1", "Light tiles", 0x4cb4c8),
+    slot("tile2", "Dark tiles", 0x3c44b0),
+    slot("bg", "Background", 0x020309),
 ];
 
 #[derive(Default)]
@@ -394,10 +394,10 @@ impl Effect for Tunnel {
 // ===========================================================================
 
 const CU_COLORS: [ColorSlot; 4] = [
-    slot("outer", "Sześcian zewnętrzny", 0x7ad6ea),
-    slot("inner", "Sześcian wewnętrzny", 0xc08ae8),
-    slot("vertex", "Rozjaśnienie wierzchołków", 0xffffff),
-    slot("bg", "Tło", 0x0b111c),
+    slot("outer", "Outer cube", 0x7ad6ea),
+    slot("inner", "Inner cube", 0xc08ae8),
+    slot("vertex", "Vertex highlight", 0xffffff),
+    slot("bg", "Background", 0x0b111c),
 ];
 
 #[derive(Default)]
@@ -522,11 +522,11 @@ impl Effect for Cube {
 const DN_CH: [char; 12] = ['.', ',', '-', '~', ':', ';', '=', '!', '*', '#', '$', '@'];
 
 const DN_COLORS: [ColorSlot; 5] = [
-    slot("shade", "Cień", 0x4a2a14),
-    slot("body", "Kolor", 0xb86a2c),
-    slot("light", "Światło", 0xfde2a8),
-    slot("glow", "Poświata", 0x150d0c),
-    slot("bg", "Tło", 0x060507),
+    slot("shade", "Shadow", 0x4a2a14),
+    slot("body", "Color", 0xb86a2c),
+    slot("light", "Light", 0xfde2a8),
+    slot("glow", "Glow", 0x150d0c),
+    slot("bg", "Background", 0x060507),
 ];
 
 #[derive(Default)]
@@ -667,10 +667,10 @@ impl Effect for Donut {
 const IF_L: usize = 10;
 
 const IF_COLORS: [ColorSlot; 4] = [
-    slot("wave", "Fale", 0x16507e),
-    slot("bright", "Fale jasne", 0x2a96a6),
-    slot("crest", "Grzbiety fal", 0x86dcd8),
-    slot("bg", "Tło", 0x020509),
+    slot("wave", "Waves", 0x16507e),
+    slot("bright", "Bright waves", 0x2a96a6),
+    slot("crest", "Wave crests", 0x86dcd8),
+    slot("bg", "Background", 0x020509),
 ];
 
 #[derive(Default)]
@@ -768,9 +768,9 @@ const SP_F: usize = 6; // poziomy wygaszania (środek / brzegi)
 const SP_S: usize = 3; // podpoziomy w pasie (miękkie brzegi)
 
 const SP_COLORS: [ColorSlot; 3] = [
-    slot("band1", "Pas 1", 0x9060d8),
-    slot("band2", "Pas 2", 0x38a8b4),
-    slot("bg", "Tło", 0x040309),
+    slot("band1", "Band 1", 0x9060d8),
+    slot("band2", "Band 2", 0x38a8b4),
+    slot("bg", "Background", 0x040309),
 ];
 
 #[derive(Default)]
@@ -851,12 +851,12 @@ const KH: usize = 12; // odcienie
 const KV: usize = 8; // jasności
 
 const KA_COLORS: [ColorSlot; 6] = [
-    slot("glass1", "Szkiełka 1", 0xff8095),
-    slot("glass2", "Szkiełka 2", 0xffd980),
-    slot("glass3", "Szkiełka 3", 0x80ffdf),
-    slot("glass4", "Szkiełka 4", 0x80bbff),
-    slot("glass5", "Szkiełka 5", 0xca80ff),
-    slot("bg", "Tło", 0x050408),
+    slot("glass1", "Glass 1", 0xff8095),
+    slot("glass2", "Glass 2", 0xffd980),
+    slot("glass3", "Glass 3", 0x80ffdf),
+    slot("glass4", "Glass 4", 0x80bbff),
+    slot("glass5", "Glass 5", 0xca80ff),
+    slot("bg", "Background", 0x050408),
 ];
 
 #[derive(Default)]
@@ -1003,12 +1003,12 @@ struct Hx {
 }
 
 const DNA_COLORS: [ColorSlot; 6] = [
-    slot("strand1", "Nić 1 i litera C", 0x5ea6e8),
-    slot("strand2", "Nić 2", 0xc47ad8),
-    slot("base_a", "Litera A", 0x6cc47a),
-    slot("base_t", "Litera T", 0xe07070),
-    slot("base_g", "Litera G", 0xe0c060),
-    slot("bg", "Tło", 0x040912),
+    slot("strand1", "Strand 1 & letter C", 0x5ea6e8),
+    slot("strand2", "Strand 2", 0xc47ad8),
+    slot("base_a", "Letter A", 0x6cc47a),
+    slot("base_t", "Letter T", 0xe07070),
+    slot("base_g", "Letter G", 0xe0c060),
+    slot("bg", "Background", 0x040912),
 ];
 
 #[derive(Default)]
@@ -1149,11 +1149,11 @@ impl Effect for Dna {
 // ===========================================================================
 
 const SC_COLORS: [ColorSlot; 5] = [
-    slot("trace", "Ślad", 0x3cb456),
-    slot("core", "Ślad – najjaśniejszy", 0x9cf0a4),
-    slot("grid", "Siatka", 0x174a28),
-    slot("text", "Opis", 0x2a6a3a),
-    slot("bg", "Tło", 0x020604),
+    slot("trace", "Trace", 0x3cb456),
+    slot("core", "Trace – brightest", 0x9cf0a4),
+    slot("grid", "Grid", 0x174a28),
+    slot("text", "Labels", 0x2a6a3a),
+    slot("bg", "Background", 0x020604),
 ];
 
 #[derive(Default)]
@@ -1316,12 +1316,12 @@ const MB_P: usize = 48;
 const MB_IN: u8 = 255; // komórka wewnątrz zbioru
 
 const MB_COLORS: [ColorSlot; 6] = [
-    slot("c1", "Kolor 1", 0x15346e),
-    slot("c2", "Kolor 2", 0x2a7a9a),
-    slot("c3", "Kolor 3", 0xc8bc94),
-    slot("c4", "Kolor 4", 0xc07a36),
-    slot("c5", "Kolor 5", 0x6a2236),
-    slot("bg", "Tło", 0x070c22),
+    slot("c1", "Color 1", 0x15346e),
+    slot("c2", "Color 2", 0x2a7a9a),
+    slot("c3", "Color 3", 0xc8bc94),
+    slot("c4", "Color 4", 0xc07a36),
+    slot("c5", "Color 5", 0x6a2236),
+    slot("bg", "Background", 0x070c22),
 ];
 
 #[derive(Default)]
@@ -1533,12 +1533,12 @@ impl Mandel {
 const SW_M: u32 = 1 << 24; // znacznik subpiksela gór (zasłaniają słońce)
 
 const SW_COLORS: [ColorSlot; 6] = [
-    slot("sun_top", "Słońce – góra", 0xffe08a),
-    slot("sun_bottom", "Słońce – dół", 0xe0408c),
-    slot("mountains", "Góry", 0x8a2a86),
-    slot("grid", "Siatka", 0xd04aa8),
-    slot("stars", "Gwiazdy", 0xc8c0e0),
-    slot("bg", "Tło", 0x04020c),
+    slot("sun_top", "Sun – top", 0xffe08a),
+    slot("sun_bottom", "Sun – bottom", 0xe0408c),
+    slot("mountains", "Mountains", 0x8a2a86),
+    slot("grid", "Grid", 0xd04aa8),
+    slot("stars", "Stars", 0xc8c0e0),
+    slot("bg", "Background", 0x04020c),
 ];
 
 #[derive(Default)]
@@ -1795,11 +1795,11 @@ impl Effect for Synth {
 const LV_P: usize = 40; // pole 0..4 w krokach 0,1
 
 const LV_COLORS: [ColorSlot; 5] = [
-    slot("edge", "Brzeg plam", 0x922634),
-    slot("hot", "Wnętrze plam", 0xbc4a2a),
-    slot("core", "Rdzeń", 0xd48a34),
-    slot("glow", "Poświata", 0x1e0722),
-    slot("bg", "Tło", 0x0c0412),
+    slot("edge", "Blob edges", 0x922634),
+    slot("hot", "Blob interior", 0xbc4a2a),
+    slot("core", "Core", 0xd48a34),
+    slot("glow", "Glow", 0x1e0722),
+    slot("bg", "Background", 0x0c0412),
 ];
 
 #[derive(Default)]

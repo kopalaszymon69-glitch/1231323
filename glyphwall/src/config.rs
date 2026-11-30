@@ -197,7 +197,7 @@ impl Config {
                 Err(e) => {
                     let bad = path.with_extension("json.bad");
                     let _ = std::fs::copy(path, &bad);
-                    (Config::default(), Some(format!("Plik ustawień ma błąd ({e}). Użyto ustawień domyślnych, a stary plik zapisano jako {}.", bad.display())))
+                    (Config::default(), Some(format!("The settings file has an error ({e}). Default settings were used; the old file was saved as {}.", bad.display())))
                 }
             },
             Err(_) => (Config::default(), None),

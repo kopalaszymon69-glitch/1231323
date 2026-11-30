@@ -1,120 +1,130 @@
 # Glyphwall
 
-Lekki program dla Windows 10/11, który zamienia obrazy, GIF-y i pliki tekstowe
-na tapetę z ASCII artu. Jeden plik `Glyphwall.exe` (ok. 1 MB), bez instalacji,
-bez dodatkowych bibliotek.
-
-> **Stan: etap 2 z 4.** Działa tapeta statyczna i animowana (50+ wbudowanych
-> tapet, GIF-y, efekty na zdjęciach, przyciski na pulpicie, kolory).
-> Okno ustawień i autostart (etap 3) są w przygotowaniu.
+A lightweight ASCII-art wallpaper engine for Windows 10/11.
+Animated wallpapers live **behind your desktop icons**, images/GIFs/text files
+become ASCII art, and everything runs from a single ~1.7 MB `Glyphwall.exe`:
+no installer, no runtimes.
 
 ---
 
-## 1. Pobranie programu
+## Highlights
 
-1. Otwórz w przeglądarce stronę repozytorium na GitHubie i zaloguj się.
-2. Przełącz gałąź na **`claude/hopeful-bell-k5zzv1`** (przycisk z nazwą gałęzi
-   nad listą plików).
-3. Wejdź kolejno w folder **`glyphwall`** → **`dist`** → kliknij
-   **`Glyphwall.exe`**.
-4. Kliknij przycisk **Download raw file** (ikonka strzałki w dół, po prawej).
-5. Utwórz folder, np. `C:\Glyphwall`, i przenieś do niego pobrany plik.
-   (Obok `.exe` program zapisze swój plik ustawień `Glyphwall.json`).
+* **60+ built-in animated wallpapers** in categories: Flowers & Ornaments,
+  Sakura & Japan, Code & Terminals (Matrix…), Weather & Nature, Underwater,
+  Space, Demoscene & Geometry, Algorithms, Gadgets (clocks, radar, ECG…).
+* **Your own images** (PNG, JPG, GIF) converted to ASCII – character sets,
+  brightness/contrast, invert, single-color or original colors.
+  **Animated GIFs** play as ASCII animations (frames are converted once, on load).
+* **ASCII art from `.txt` files** (UTF-8, UTF-16, CP437/NFO, CP1250).
+* **Image effects:** character rain, gentle flicker or slow waves over your picture.
+* **Desktop buttons** above the clock: ◀ name ▶ · pause · colors · menu.
+* **Wallpaper colors:** change the color of every element of any wallpaper.
+* **Frame rate** from 10 to 240 FPS.
+* **Auto-pause** when a game/video is full screen, the desktop is covered,
+  the screen is locked/off, or the laptop is on battery.
+* **Static mode:** renders a PNG at your monitor's resolution and sets it as a
+  normal Windows wallpaper – 0% CPU afterwards.
+* **Multiple monitors:** a separate wallpaper per monitor, or one spanning all.
+* **Restores your original wallpaper** on exit (even after a crash).
 
-## 2. Pierwsze uruchomienie
+## Resource usage
 
-1. Kliknij dwukrotnie `Glyphwall.exe`.
-2. Windows może pokazać niebieskie okno **„System Windows ochronił ten
-   komputer”**. To normalne dla programów bez płatnego podpisu cyfrowego.
-   Kliknij **Więcej informacji** → **Uruchom mimo to**.
-3. Tapeta zmieni się na ciemny, minimalistyczny ekran powitalny, a w prawym dolnym rogu
-   (obok zegara) pojawi się ikona programu: czarny kwadrat z zielonym `>_`.
-   Jeśli jej nie widzisz, kliknij strzałkę **^** obok zegara.
-4. Nad zegarem, na pulpicie, pojawią się **przyciski**:
-   ◀ nazwa tapety ▶ (poprzednia / następna tapeta), ❚❚ (pauza),
-   trzy kolorowe kropki (kolory tapety) i ≡ (menu).
+Measured on Windows 11 24H2 (4-core VM, no GPU), default 12 FPS:
 
-## 3. Obsługa
-
-Kliknij ikonę programu **prawym** przyciskiem myszy:
-
-| Pozycja menu | Co robi |
-|---|---|
-| **Tapety animowane** | 50+ wbudowanych tapet w kategoriach (Matrix, deszcz, ognisko, galaktyka, plazma, zegary…) |
-| **Efekt na obrazie** | deszcz znaków, migotanie albo fale na Twoim zdjęciu / tekście |
-| **Tryb animowany / statyczny** | animacja za ikonami albo zwykła tapeta (0% CPU) |
-| **Pauza** | zatrzymuje animację |
-| **Kolory tapety…** | zmiana koloru każdego elementu bieżącej tapety (działa od razu) |
-| **Przyciski na pulpicie** | pokazuje/ukrywa przyciski nad zegarem |
-| **Płynność animacji (FPS)** | od 10 do 240 klatek na sekundę (więcej = płynniej, ale więcej CPU) |
-| **Automatyczna pauza** | pauza, gdy gra/film jest na pełnym ekranie, pulpit zasłonięty oknem, ekran zablokowany albo laptop na baterii |
-| **Wczytaj obraz / GIF / TXT…** | wybór pliku (PNG, JPG, GIF, TXT); to samo robi podwójne kliknięcie ikony |
-| **Ostatnie pliki** | szybki powrót do 10 ostatnio użytych plików |
-| **Wbudowane tapety** | tapety wbudowane w program |
-| **Kilka monitorów** | osobna tapeta na każdym monitorze albo jedna rozciągnięta; tu też wybierasz, na który monitor trafi następna tapeta |
-| **Zestaw znaków** | z jakich znaków jest zbudowany obraz (standardowy, szczegółowy, bloki ░▒▓█, kropki…) |
-| **Rozmiar czcionki** | mniejsza czcionka = więcej szczegółów |
-| **Kolory** | kolory z oryginalnego obrazu albo jeden kolor (zielony terminal, bursztyn, czarny na białym…) |
-| **Jasność / Kontrast** | rozjaśnienie, przyciemnienie, wyostrzenie obrazu |
-| **Dopasowanie obrazu** | wypełnij ekran / zmieść cały obraz / rozciągnij |
-| **Odwróć jasność** | jasne miejsca stają się ciemne i odwrotnie |
-| **Odśwież tapetę** | przerysowuje tapetę |
-| **Otwórz plik ustawień (JSON)** | otwiera ustawienia w Notatniku |
-| **Wczytaj ustawienia ponownie** | po zapisaniu zmian w Notatniku |
-| **Wyjście** | zamyka program i **przywraca Twoją poprzednią tapetę** |
-
-**Szybki sposób:** przeciągnij obraz albo plik `.txt` myszką na plik
-`Glyphwall.exe` – od razu stanie się tapetą.
-
-### Ile to zużywa?
-
-* **Tryb statyczny:** program raz rysuje obraz PNG w rozdzielczości monitora i
-  ustawia go jako zwykłą tapetę Windows. Potem tylko czeka: **0% CPU**, ok. 1 MB RAM.
-* **Tryb animowany:** przy 12 FPS zwykle **0,02–0,6% CPU** i **ok. 2 MB RAM**
-  (pomiar na Windows 11 24H2). Rysowane są tylko zmienione znaki.
-* Gdy pulpit jest zasłonięty, ekran zablokowany albo działa gra na pełnym
-  ekranie, animacja staje – **0% CPU**.
-
-### Gdy coś pójdzie nie tak
-
-* **Tapeta nie wróciła** (np. po awarii prądu): uruchom program jeszcze raz i
-  wybierz **Wyjście** – przywróci kopię. Możesz też w oknie *Uruchom*
-  (klawisze **Win + R**) wpisać ścieżkę do programu z dopiskiem `--restore`,
-  np. `C:\Glyphwall\Glyphwall.exe --restore`.
-* **Dziennik zdarzeń** (przydaje się do zgłaszania błędów):
-  `%LOCALAPPDATA%\Glyphwall\Glyphwall.log` – wpisz tę ścieżkę w pasek
-  adresu Eksploratora plików.
-* Jeśli w ustawieniach Windows wybierzesz inną tapetę, program to zauważy i
-  nie będzie jej nadpisywał.
-
-## 4. Plik ustawień `Glyphwall.json`
-
-Leży obok `Glyphwall.exe` (a jeśli tam nie można zapisywać, np. w
-`Program Files` – w `%APPDATA%\Glyphwall`). Najważniejsze pola:
-
-| Pole | Znaczenie | Przykład |
+| State | CPU (whole processor) | RAM |
 |---|---|---|
-| `font` | nazwa czcionki | `"Consolas"` |
-| `font_size` | rozmiar czcionki w pikselach (4–96) | `14` |
+| Static mode | 0% | ~1 MB |
+| Animated, typical wallpaper | 0.02–0.6% | ~1.5–2 MB |
+| Desktop covered / game full screen | 0% (paused) | ~1.5 MB |
+
+Only the characters that changed since the previous frame are redrawn, and the
+program does not wake up at all while paused.
+
+## Getting started
+
+1. Download `glyphwall/dist/Glyphwall.exe` from this repository
+   (open the file on GitHub → **Download raw file**).
+2. Put it in its own folder, e.g. `C:\Glyphwall` – the settings file
+   `Glyphwall.json` is saved next to the `.exe`.
+3. Double-click `Glyphwall.exe`. If Windows shows **"Windows protected your
+   PC"**, click **More info → Run anyway** (the program is not code-signed).
+4. Use the **buttons above the clock** or **right-click the tray icon** (`>_`,
+   next to the clock – sometimes hidden under the **^** arrow).
+
+Quick tip: drag an image or `.txt` file onto `Glyphwall.exe` to use it as the
+wallpaper right away.
+
+## Menu
+
+| Item | What it does |
+|---|---|
+| **Animated wallpapers** | all built-in wallpapers, by category |
+| **Load image / GIF / TXT…** | use your own file (double-clicking the tray icon does the same) |
+| **Recent files** | the last 10 files you used |
+| **Image effect** | character rain, gentle flicker or slow waves over your image |
+| **Animated / Static mode** | animation behind the icons, or a plain Windows wallpaper (0% CPU) |
+| **Pause** | stops the animation |
+| **Wallpaper colors…** | change the color of every element of the current wallpaper (applies instantly) |
+| **Desktop buttons** | show/hide the buttons above the clock |
+| **Frame rate (FPS)** | 10–240 FPS (higher = smoother, but more CPU) |
+| **Auto-pause** | choose when the animation pauses by itself |
+| **Multiple monitors** | separate wallpapers or one spanning all monitors |
+| **Appearance** | character size, character set, colors, brightness, contrast, fit and invert for images/text |
+| **Exit** | closes Glyphwall and **restores your previous wallpaper** |
+
+## Troubleshooting
+
+* **Wallpaper not restored** (e.g. after a power cut): start Glyphwall again and
+  choose **Exit**, or press **Win + R** and run
+  `C:\Glyphwall\Glyphwall.exe --restore`.
+* **Log file** (useful for bug reports): `%LOCALAPPDATA%\Glyphwall\Glyphwall.log`.
+* If you pick a different wallpaper in Windows Settings, Glyphwall notices and
+  will not overwrite it.
+
+## Settings file (`Glyphwall.json`)
+
+Saved next to `Glyphwall.exe` (or in `%APPDATA%\Glyphwall` if that folder is
+read-only). After editing it, choose **Reload settings** in the menu.
+
+| Field | Meaning | Example |
+|---|---|---|
+| `mode` | `animated` or `static` | `"animated"` |
+| `fps` | frames per second (1–240) | `12` |
+| `font`, `font_size` | font name and character size in pixels | `"Consolas"`, `14` |
 | `charset` | `standard`, `detailed`, `blocks`, `simple`, `dots`, `binary`, `lines`, `letters`, `custom` | `"standard"` |
-| `custom_charset` | własne znaki (gdy `charset` = `custom`) | `" .:oO@"` |
-| `brightness`, `contrast` | od -100 do 100 | `20` |
-| `invert` | odwrócenie jasności | `false` |
-| `color_mode` | `mono` (jeden kolor) albo `original` (kolory obrazu) | `"mono"` |
-| `fg_color`, `bg_color` | kolor znaków i tła | `"#33FF66"` |
+| `custom_charset` | your own characters (when `charset` is `custom`) | `" .:oO@"` |
+| `brightness`, `contrast` | −100…100 | `20` |
+| `invert` | invert brightness | `false` |
+| `color_mode` | `mono` (one color) or `original` (image colors) | `"mono"` |
+| `fg_color`, `bg_color` | character and background color | `"#33FF66"` |
 | `fit` | `fill`, `fit`, `stretch` | `"fill"` |
-| `text_autosize` | pliki .txt wypełniają ekran | `true` |
-| `monitors` | `separate` albo `span` | `"separate"` |
+| `overlay_effect` | `none`, `rain`, `flicker`, `waves` | `"none"` |
+| `monitors` | `separate` or `span` | `"separate"` |
+| `pause_fullscreen`, `pause_covered`, `pause_locked`, `pause_battery` | auto-pause rules | `true` |
+| `show_buttons` | desktop buttons | `true` |
+| `effect_colors` | your custom colors per wallpaper | `{"matrix": {"head": "#FFFFFF"}}` |
 
-Po zmianie zapisz plik (Ctrl+S) i wybierz w menu **Wczytaj ustawienia ponownie**.
+## How it works
 
-## 5. Dla ciekawych: jak to jest zbudowane
+* Written in **Rust** using the Win32 API and GDI directly – one small native
+  `.exe`, no runtime, tiny memory footprint.
+* Every character glyph is rasterized once and cached; drawing a cell is a
+  simple two-color blend.
+* The animation window is placed between the wallpaper and the desktop icons
+  (`WorkerW` on Windows 10, the layered `Progman` child on Windows 11 24H2+).
+* Frames are timed with a high-resolution waitable timer; only changed cells
+  are sent to the screen, choosing per band between one rectangle or short runs,
+  whichever is cheaper.
 
-* Język **Rust** + bezpośrednio Win32/GDI → jeden mały `.exe`, brak runtime'u.
-* `src/convert.rs` – obraz → znaki (program mierzy, ile „atramentu” ma każdy
-  znak w czcionce, i dobiera najlepiej pasujący),
-* `src/raster.rs` – każdy znak rysowany czcionką systemową tylko raz (cache),
-* `src/render.rs` – zapis PNG pasek po pasku (mało pamięci nawet przy 4K),
-* `src/win/wallpaper.rs` – ustawianie tapety na każdym monitorze
-  (`IDesktopWallpaper`), kopia i przywracanie tapety użytkownika,
-* `src/win/tray.rs`, `src/win/app.rs` – ikona w zasobniku, menu, zdarzenia.
+Project layout: `src/effects/` (wallpapers), `src/convert.rs` (image → ASCII),
+`src/raster.rs` (glyph cache), `src/render.rs` (PNG export, GIF frames),
+`src/win/` (Windows: desktop layer, animation, tray menu, buttons, colors window).
+
+## Building from source
+
+1. Install Rust from <https://rustup.rs> (accept the defaults; it offers to
+   install the Visual Studio C++ Build Tools – say yes).
+2. Download this repository (**Code → Download ZIP**) and unzip it.
+3. Open the `glyphwall` folder, type `cmd` in the Explorer address bar, press
+   Enter, then run `cargo build --release`.
+4. The program is in `target\release\Glyphwall.exe`.

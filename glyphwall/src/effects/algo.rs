@@ -35,10 +35,10 @@ const LIFE_AGE: [u32; 8] = [0x9cf2d2, 0x78dcc4, 0x5cc0c8, 0x4ea2d0, 0x4c84c8, 0x
 const LIFE_GHOST: [(char, u32); 3] = [('.', 0x152030), ('·', 0x1c3040), ('•', 0x26445a)];
 
 static LIFE_SLOTS: [ColorSlot; 4] = [
-    ColorSlot { id: "bg", name: "Tło", default: 0x05070b },
-    ColorSlot { id: "young", name: "Żywe komórki – młode", default: LIFE_AGE[0] },
-    ColorSlot { id: "old", name: "Żywe komórki – stare", default: LIFE_AGE[7] },
-    ColorSlot { id: "dying", name: "Umierające", default: LIFE_GHOST[2].1 },
+    ColorSlot { id: "bg", name: "Background", default: 0x05070b },
+    ColorSlot { id: "young", name: "Live cells – young", default: LIFE_AGE[0] },
+    ColorSlot { id: "old", name: "Live cells – old", default: LIFE_AGE[7] },
+    ColorSlot { id: "dying", name: "Dying cells", default: LIFE_GHOST[2].1 },
 ];
 
 #[derive(Default)]
@@ -214,9 +214,9 @@ const R30_HUES: usize = 21; // kroki odcienia między barwą 1 a 2
 const R30_LV: usize = 16; // poziomy jasności (wiek wiersza)
 
 static R30_SLOTS: [ColorSlot; 3] = [
-    ColorSlot { id: "bg", name: "Tło", default: 0x050609 },
-    ColorSlot { id: "hue_a", name: "Wzór – barwa 1", default: 0x73e6dc },
-    ColorSlot { id: "hue_b", name: "Wzór – barwa 2", default: 0x8f73e6 },
+    ColorSlot { id: "bg", name: "Background", default: 0x050609 },
+    ColorSlot { id: "hue_a", name: "Pattern – hue 1", default: 0x73e6dc },
+    ColorSlot { id: "hue_b", name: "Pattern – hue 2", default: 0x8f73e6 },
 ];
 
 #[derive(Default)]
@@ -414,11 +414,11 @@ const MZ_UNSEEN: u32 = u32::MAX;
 const MZ_BFS_LV: usize = 11; // poziomy koloru odległości (0..=MZ_BFS_LV)
 
 static MAZE_SLOTS: [ColorSlot; 5] = [
-    ColorSlot { id: "bg", name: "Tło", default: 0x05070c },
-    ColorSlot { id: "walls", name: "Ściany", default: 0x42587a },
-    ColorSlot { id: "head", name: "Głowa generatora", default: 0x9ee6ff },
-    ColorSlot { id: "search", name: "Przeszukiwanie", default: 0x1f5a58 },
-    ColorSlot { id: "path", name: "Rozwiązanie", default: 0xe0a848 },
+    ColorSlot { id: "bg", name: "Background", default: 0x05070c },
+    ColorSlot { id: "walls", name: "Walls", default: 0x42587a },
+    ColorSlot { id: "head", name: "Generator head", default: 0x9ee6ff },
+    ColorSlot { id: "search", name: "Search", default: 0x1f5a58 },
+    ColorSlot { id: "path", name: "Solution path", default: 0xe0a848 },
 ];
 
 #[derive(Default)]
@@ -829,12 +829,12 @@ pub fn maze() -> Box<dyn Effect> {
 const PIPE_OCC: u32 = 1 << 24;
 
 static PIPE_SLOTS: [ColorSlot; 6] = [
-    ColorSlot { id: "bg", name: "Tło", default: 0x05060a },
-    ColorSlot { id: "pipe1", name: "Rury – kolor 1", default: 0x56b4b4 },
-    ColorSlot { id: "pipe2", name: "Rury – kolor 2", default: 0xd09c52 },
-    ColorSlot { id: "pipe3", name: "Rury – kolor 3", default: 0xc47490 },
-    ColorSlot { id: "pipe4", name: "Rury – kolor 4", default: 0x749ad8 },
-    ColorSlot { id: "pipe5", name: "Rury – kolor 5", default: 0x90bc72 },
+    ColorSlot { id: "bg", name: "Background", default: 0x05060a },
+    ColorSlot { id: "pipe1", name: "Pipes – color 1", default: 0x56b4b4 },
+    ColorSlot { id: "pipe2", name: "Pipes – color 2", default: 0xd09c52 },
+    ColorSlot { id: "pipe3", name: "Pipes – color 3", default: 0xc47490 },
+    ColorSlot { id: "pipe4", name: "Pipes – color 4", default: 0x749ad8 },
+    ColorSlot { id: "pipe5", name: "Pipes – color 5", default: 0x90bc72 },
 ];
 
 #[derive(Clone, Copy, Default)]
@@ -1052,11 +1052,11 @@ const VN_AUTUMN: [u32; 5] = [0xb8742a, 0xc89a3a, 0x9a4a22, 0x8a6a2a, 0xa85a30];
 const VN_WITHER: [u32; 2] = [0x6a4a2c, 0x7a5a4a];
 
 static VINE_SLOTS: [ColorSlot; 5] = [
-    ColorSlot { id: "bg", name: "Tło", default: 0x050806 },
-    ColorSlot { id: "stems", name: "Łodygi", default: VN_STEM[1] },
-    ColorSlot { id: "leaves", name: "Liście", default: VN_LEAF[2] },
-    ColorSlot { id: "flowers", name: "Kwiaty", default: VN_FLOWER[0] },
-    ColorSlot { id: "autumn", name: "Więdnięcie (jesień)", default: VN_AUTUMN[0] },
+    ColorSlot { id: "bg", name: "Background", default: 0x050806 },
+    ColorSlot { id: "stems", name: "Stems", default: VN_STEM[1] },
+    ColorSlot { id: "leaves", name: "Leaves", default: VN_LEAF[2] },
+    ColorSlot { id: "flowers", name: "Flowers", default: VN_FLOWER[0] },
+    ColorSlot { id: "autumn", name: "Wilting (autumn)", default: VN_AUTUMN[0] },
 ];
 
 const K_EMPTY: u8 = 0;

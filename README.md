@@ -1,9 +1,9 @@
 # Glyphwall
 
-Glyphwall – lekka tapeta ASCII dla Windows 10/11.
+A lightweight ASCII-art wallpaper engine for Windows 10/11 – animated
+wallpapers behind your desktop icons, images and GIFs as ASCII art,
+in a single small `.exe`.
 
-Gotowy program: `glyphwall/dist/Glyphwall.exe` – wystarczy pobrać i uruchomić.
-
-Pełna instrukcja (obsługa, ustawienia, budowanie ze źródeł) jest w [`glyphwall/README.md`](glyphwall/README.md).
-
-Automatyczny test na Windows: `.github/workflows/glyphwall-windows.yml`.
+* Ready-to-run program: [`glyphwall/dist/Glyphwall.exe`](glyphwall/dist/Glyphwall.exe)
+* Full documentation: [`glyphwall/README.md`](glyphwall/README.md)
+* Automated Windows test (screenshots, CPU/RAM): `.github/workflows/glyphwall-windows.yml`

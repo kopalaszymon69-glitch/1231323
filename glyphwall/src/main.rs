@@ -12,5 +12,5 @@ fn main() {
     #[cfg(windows)]
     win::run();
     #[cfg(not(windows))]
-    eprintln!("Glyphwall działa tylko w systemie Windows. Podgląd: cargo run --example preview");
+    eprintln!("Glyphwall runs on Windows only. Preview: cargo run --example preview");
 }

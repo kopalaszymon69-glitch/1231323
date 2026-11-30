@@ -8,7 +8,7 @@ pub struct BuiltinInfo {
     pub name: &'static str,
 }
 
-pub const BUILTINS: &[BuiltinInfo] = &[BuiltinInfo { id: "welcome", name: "Glyphwall (ekran powitalny)" }];
+pub const BUILTINS: &[BuiltinInfo] = &[BuiltinInfo { id: "welcome", name: "Glyphwall (welcome screen)" }];
 
 pub fn name_of(id: &str) -> &'static str {
     if let Some(e) = effects::find(id) {

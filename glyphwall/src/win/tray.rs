@@ -134,15 +134,15 @@ pub struct ColorPreset {
 }
 
 pub const COLOR_PRESETS: &[ColorPreset] = &[
-    ColorPreset { name: "Kolory z obrazu (na czarnym)", mode: ColorMode::Original, fg: 0xFFFFFF, bg: 0x000000 },
-    ColorPreset { name: "Kolory z obrazu (na granacie)", mode: ColorMode::Original, fg: 0xFFFFFF, bg: 0x0B1020 },
-    ColorPreset { name: "Zielony terminal", mode: ColorMode::Mono, fg: 0x33FF66, bg: 0x000000 },
-    ColorPreset { name: "Bursztynowy monitor", mode: ColorMode::Mono, fg: 0xFFB000, bg: 0x0A0600 },
-    ColorPreset { name: "Biały na czarnym", mode: ColorMode::Mono, fg: 0xE8E8E8, bg: 0x000000 },
-    ColorPreset { name: "Czarny na białym", mode: ColorMode::Mono, fg: 0x141414, bg: 0xF4F4F0 },
-    ColorPreset { name: "Cyjan na granacie", mode: ColorMode::Mono, fg: 0x40E0FF, bg: 0x001020 },
-    ColorPreset { name: "Różowy neon", mode: ColorMode::Mono, fg: 0xFF4FD8, bg: 0x12001A },
-    ColorPreset { name: "Czerwony alarm", mode: ColorMode::Mono, fg: 0xFF3B30, bg: 0x0A0000 },
+    ColorPreset { name: "Original colors (on black)", mode: ColorMode::Original, fg: 0xFFFFFF, bg: 0x000000 },
+    ColorPreset { name: "Original colors (on navy)", mode: ColorMode::Original, fg: 0xFFFFFF, bg: 0x0B1020 },
+    ColorPreset { name: "Green terminal", mode: ColorMode::Mono, fg: 0x33FF66, bg: 0x000000 },
+    ColorPreset { name: "Amber monitor", mode: ColorMode::Mono, fg: 0xFFB000, bg: 0x0A0600 },
+    ColorPreset { name: "White on black", mode: ColorMode::Mono, fg: 0xE8E8E8, bg: 0x000000 },
+    ColorPreset { name: "Black on white", mode: ColorMode::Mono, fg: 0x141414, bg: 0xF4F4F0 },
+    ColorPreset { name: "Cyan on navy", mode: ColorMode::Mono, fg: 0x40E0FF, bg: 0x001020 },
+    ColorPreset { name: "Pink neon", mode: ColorMode::Mono, fg: 0xFF4FD8, bg: 0x12001A },
+    ColorPreset { name: "Red alert", mode: ColorMode::Mono, fg: 0xFF3B30, bg: 0x0A0000 },
 ];
 
 /// Dane potrzebne do zbudowania menu (kopia, żeby nie blokować stanu programu).
@@ -261,64 +261,64 @@ fn build(m: &MenuModel) -> Menu {
         }
         walls.sub(cat, sub);
     }
-    root.sub(&format!("Tapety animowane ({ready})"), walls);
-    root.item(ID_LOAD, "Wczytaj obraz / GIF / TXT…", false, true);
+    root.sub(&format!("Animated wallpapers ({ready})"), walls);
+    root.item(ID_LOAD, "Load image / GIF / TXT…", false, true);
 
     let recent = Menu::new();
     if c.recent_files.is_empty() {
-        recent.item(0, "(brak)", false, false);
+        recent.item(0, "(none)", false, false);
     }
     for (i, p) in c.recent_files.iter().enumerate() {
         let cur = matches!(&c.source, Source::File { path } if path == p);
         recent.radio(ID_RECENT + i as u32, &file_name(p), cur);
     }
-    root.sub("Ostatnie pliki", recent);
+    root.sub("Recent files", recent);
 
     let ov = Menu::new();
     for (i, (id, name)) in OVERLAYS.iter().enumerate() {
         ov.radio(ID_OVERLAY + i as u32, name, c.overlay_effect == *id || (i == 0 && !OVERLAYS.iter().any(|o| o.0 == c.overlay_effect)));
     }
-    root.sub("Efekt na obrazie", ov);
+    root.sub("Image effect", ov);
     root.sep();
 
-    root.radio(ID_MODE_ANIM, "Tryb animowany (za ikonami)", anim);
-    root.radio(ID_MODE_STATIC, "Tryb statyczny (0% CPU)", !anim);
-    root.item(ID_PAUSE, "Pauza", m.paused, anim);
-    root.item(ID_COLORS_WIN, "Kolory tapety…", false, true);
-    root.item(ID_BUTTONS, "Przyciski na pulpicie", c.show_buttons, true);
+    root.radio(ID_MODE_ANIM, "Animated mode (behind icons)", anim);
+    root.radio(ID_MODE_STATIC, "Static mode (0% CPU)", !anim);
+    root.item(ID_PAUSE, "Pause", m.paused, anim);
+    root.item(ID_COLORS_WIN, "Wallpaper colors…", false, true);
+    root.item(ID_BUTTONS, "Desktop buttons", c.show_buttons, true);
 
     let fps = Menu::new();
     for (i, f) in FPS.iter().enumerate() {
         let note = match *f {
-            12 => "  (domyślnie)",
-            60 => "  (płynnie)",
-            120 | 144 | 240 => "  (więcej CPU)",
+            12 => "  (default)",
+            60 => "  (smooth)",
+            120 | 144 | 240 => "  (more CPU)",
             _ => "",
         };
         fps.radio(ID_FPS + i as u32, &format!("{f} FPS{note}"), c.fps == *f);
     }
-    root.sub("Płynność animacji (FPS)", fps);
+    root.sub("Frame rate (FPS)", fps);
 
     let auto = Menu::new();
-    auto.item(ID_AUTO, "Gdy gra lub film jest na pełnym ekranie", c.pause_fullscreen, true);
-    auto.item(ID_AUTO + 1, "Gdy pulpit jest zasłonięty oknem", c.pause_covered, true);
-    auto.item(ID_AUTO + 2, "Gdy ekran jest zablokowany", c.pause_locked, true);
-    auto.item(ID_AUTO + 3, "Gdy laptop działa na baterii", c.pause_battery, true);
-    root.sub("Automatyczna pauza", auto);
+    auto.item(ID_AUTO, "When a game or video is full screen", c.pause_fullscreen, true);
+    auto.item(ID_AUTO + 1, "When the desktop is covered by a window", c.pause_covered, true);
+    auto.item(ID_AUTO + 2, "When the screen is locked", c.pause_locked, true);
+    auto.item(ID_AUTO + 3, "When the laptop is on battery", c.pause_battery, true);
+    root.sub("Auto-pause", auto);
 
     if m.monitors.len() > 1 {
         let mons = Menu::new();
-        mons.radio(ID_MON_SEP, "Osobna tapeta na każdym monitorze", c.monitors == MonitorMode::Separate);
-        mons.radio(ID_MON_SPAN, "Jedna tapeta rozciągnięta na wszystkie", c.monitors == MonitorMode::Span);
+        mons.radio(ID_MON_SEP, "Separate wallpaper on each monitor", c.monitors == MonitorMode::Separate);
+        mons.radio(ID_MON_SPAN, "One wallpaper spanning all monitors", c.monitors == MonitorMode::Span);
         if c.monitors == MonitorMode::Separate {
             mons.sep();
-            mons.item(0, "Nowo wybrana tapeta trafi na:", false, false);
-            mons.radio(ID_TARGET_ALL, "    wszystkie monitory", m.target.is_none());
+            mons.item(0, "Next chosen wallpaper goes to:", false, false);
+            mons.radio(ID_TARGET_ALL, "    all monitors", m.target.is_none());
             for (i, name) in m.monitors.iter().enumerate() {
-                mons.radio(ID_TARGET + i as u32, &format!("    tylko {name}"), m.target == Some(i));
+                mons.radio(ID_TARGET + i as u32, &format!("    only {name}"), m.target == Some(i));
             }
         }
-        root.sub("Kilka monitorów", mons);
+        root.sub("Multiple monitors", mons);
     }
 
     // Wygląd obrazów i tekstu.
@@ -327,43 +327,43 @@ fn build(m: &MenuModel) -> Menu {
     for (i, s) in FONT_SIZES.iter().enumerate() {
         fs.radio(ID_FONT + i as u32, &format!("{s} px"), c.font_size == *s);
     }
-    look.sub("Rozmiar znaków", fs);
+    look.sub("Character size", fs);
     let cs = Menu::new();
     for (i, s) in CHARSETS.iter().enumerate() {
         cs.radio(ID_CHARSET + i as u32, s.name, c.charset == s.id);
     }
-    cs.radio(ID_CHARSET_CUSTOM, &format!("Własny  ({})", c.custom_charset.chars().take(20).collect::<String>()), c.charset == CUSTOM_ID);
-    look.sub("Zestaw znaków (obrazy)", cs);
+    cs.radio(ID_CHARSET_CUSTOM, &format!("Custom  ({})", c.custom_charset.chars().take(20).collect::<String>()), c.charset == CUSTOM_ID);
+    look.sub("Character set (images)", cs);
     let co = Menu::new();
     let (fg, bg) = (c.fg(), c.bg());
     for (i, p) in COLOR_PRESETS.iter().enumerate() {
         let cur = p.mode == c.color_mode && p.bg == bg && (p.mode == ColorMode::Original || p.fg == fg);
         co.radio(ID_COLORS + i as u32, p.name, cur);
     }
-    look.sub("Kolory (obrazy i tekst)", co);
+    look.sub("Colors (images & text)", co);
     let br = Menu::new();
     for (i, v) in LEVELS.iter().enumerate() {
         br.radio(ID_BRIGHT + i as u32, &signed(*v), c.brightness == *v);
     }
-    look.sub("Jasność", br);
+    look.sub("Brightness", br);
     let ct = Menu::new();
     for (i, v) in LEVELS.iter().enumerate() {
         ct.radio(ID_CONTRAST + i as u32, &signed(*v), c.contrast == *v);
     }
-    look.sub("Kontrast", ct);
+    look.sub("Contrast", ct);
     let fit = Menu::new();
-    fit.radio(ID_FIT, "Wypełnij ekran (przytnij brzegi)", c.fit == Fit::Fill);
-    fit.radio(ID_FIT + 1, "Zmieść cały obraz", c.fit == Fit::Fit);
-    fit.radio(ID_FIT + 2, "Rozciągnij", c.fit == Fit::Stretch);
-    look.sub("Dopasowanie obrazu", fit);
-    look.item(ID_INVERT, "Odwróć jasność", c.invert, true);
-    root.sub("Wygląd", look);
+    fit.radio(ID_FIT, "Fill screen (crop edges)", c.fit == Fit::Fill);
+    fit.radio(ID_FIT + 1, "Fit whole image", c.fit == Fit::Fit);
+    fit.radio(ID_FIT + 2, "Stretch", c.fit == Fit::Stretch);
+    look.sub("Image fit", fit);
+    look.item(ID_INVERT, "Invert brightness", c.invert, true);
+    root.sub("Appearance", look);
     root.sep();
-    root.item(ID_REFRESH, "Odśwież tapetę", false, true);
-    root.item(ID_OPEN_CFG, "Otwórz plik ustawień (JSON)", false, true);
-    root.item(ID_RELOAD, "Wczytaj ustawienia ponownie", false, true);
+    root.item(ID_REFRESH, "Refresh wallpaper", false, true);
+    root.item(ID_OPEN_CFG, "Open settings file (JSON)", false, true);
+    root.item(ID_RELOAD, "Reload settings", false, true);
     root.sep();
-    root.item(ID_EXIT, "Wyjście (przywróć poprzednią tapetę)", false, true);
+    root.item(ID_EXIT, "Exit (restore previous wallpaper)", false, true);
     root
 }
 

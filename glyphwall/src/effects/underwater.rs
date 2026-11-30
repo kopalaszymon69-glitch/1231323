@@ -28,12 +28,12 @@ pub fn aquarium() -> Box<dyn Effect> {
 }
 
 const AQUA_SLOTS: &[ColorSlot] = &[
-    ColorSlot { id: "bg", name: "Tło", default: 0x0a1f35 },
-    ColorSlot { id: "sand", name: "Piasek", default: 0x231e15 },
-    ColorSlot { id: "plants", name: "Wodorosty", default: 0x36804a },
-    ColorSlot { id: "fish", name: "Ryby", default: 0xd88a48 },
-    ColorSlot { id: "fish2", name: "Ryby 2", default: 0x4cb4b4 },
-    ColorSlot { id: "bubbles", name: "Bąbelki", default: 0xa0cce8 },
+    ColorSlot { id: "bg", name: "Background", default: 0x0a1f35 },
+    ColorSlot { id: "sand", name: "Sand", default: 0x231e15 },
+    ColorSlot { id: "plants", name: "Seaweed", default: 0x36804a },
+    ColorSlot { id: "fish", name: "Fish", default: 0xd88a48 },
+    ColorSlot { id: "fish2", name: "Fish 2", default: 0x4cb4b4 },
+    ColorSlot { id: "bubbles", name: "Bubbles", default: 0xa0cce8 },
 ];
 
 /// Kształty ryb: [mała, duża] płynąca w prawo / w lewo.
@@ -315,10 +315,10 @@ pub fn bubbles() -> Box<dyn Effect> {
 }
 
 const BUB_SLOTS: &[ColorSlot] = &[
-    ColorSlot { id: "bg", name: "Tło", default: 0x051530 },
-    ColorSlot { id: "bubbles", name: "Bąbelki", default: 0x96c2e4 },
-    ColorSlot { id: "light", name: "Promienie światła", default: 0x2a5a80 },
-    ColorSlot { id: "seabed", name: "Dno", default: 0x02060e },
+    ColorSlot { id: "bg", name: "Background", default: 0x051530 },
+    ColorSlot { id: "bubbles", name: "Bubbles", default: 0x96c2e4 },
+    ColorSlot { id: "light", name: "Light rays", default: 0x2a5a80 },
+    ColorSlot { id: "seabed", name: "Seabed", default: 0x02060e },
 ];
 
 /// Poziomy jasności smug światła.
@@ -503,10 +503,10 @@ pub fn jellyfish() -> Box<dyn Effect> {
 }
 
 const JELLY_SLOTS: &[ColorSlot] = &[
-    ColorSlot { id: "bg", name: "Tło", default: 0x040b1c },
-    ColorSlot { id: "jelly", name: "Meduzy", default: 0xe07cc0 },
-    ColorSlot { id: "jelly2", name: "Meduzy 2", default: 0xa884f0 },
-    ColorSlot { id: "jelly3", name: "Meduzy 3", default: 0x5cd8cc },
+    ColorSlot { id: "bg", name: "Background", default: 0x040b1c },
+    ColorSlot { id: "jelly", name: "Jellyfish", default: 0xe07cc0 },
+    ColorSlot { id: "jelly2", name: "Jellyfish 2", default: 0xa884f0 },
+    ColorSlot { id: "jelly3", name: "Jellyfish 3", default: 0x5cd8cc },
     ColorSlot { id: "plankton", name: "Plankton", default: 0x345468 },
 ];
 

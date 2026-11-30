@@ -245,7 +245,7 @@ pub fn register_class() {
 impl Animator {
     /// Tworzy okna animacji. `targets` – (identyfikator monitora, prostokąt, DPI, źródło).
     pub fn start(targets: Vec<(String, RECT, u32, Source)>, cfg: &Config) -> Result<(Animator, Vec<String>), String> {
-        let host = desktop::find_host().ok_or("Nie znaleziono warstwy pulpitu (WorkerW)")?;
+        let host = desktop::find_host().ok_or("Desktop layer (WorkerW) not found")?;
         let mut surfaces = Vec::new();
         let mut warnings = Vec::new();
         let clock = local_clock();
@@ -269,7 +269,7 @@ impl Animator {
                         let _ = DestroyWindow(s.hwnd);
                     }
                 }
-                return Err("Nie udało się umieścić animacji za ikonami pulpitu".into());
+                return Err("Could not place the animation behind the desktop icons".into());
             };
             let mut s = Surface {
                 hwnd,
