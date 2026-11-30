@@ -23,6 +23,8 @@ pub const COPY_OPEN_FILE: usize = 1;
 pub const COPY_PING: usize = 2;
 pub const COPY_EXIT: usize = 3;
 
+const WM_RUN_QUEUE: u32 = WM_APP + 2;
+
 const TIMER_TRAY_RETRY: usize = 1;
 const TIMER_REAPPLY: usize = 2;
 const TIMER_CHECK_WP: usize = 3;
@@ -158,6 +160,8 @@ impl App {
                 self.apply();
             }
             Cmd::Exit => self.exit(),
+            Cmd::OpenFile(p) => self.open_file(&p),
+            Cmd::Ping => self.balloon("AsciiTapeta już działa", "Ikona programu jest w zasobniku obok zegara (czasem pod strzałką ^).", false),
         }
     }
 
@@ -380,7 +384,21 @@ fn cleanup_generated(dir: &Path, keep: &[PathBuf]) {
 fn show_menu(hwnd: HWND) {
     let Some(model) = with_app(|a| a.menu_model()) else { return };
     if let Some(cmd) = tray::show_menu(hwnd, &model) {
-        with_app(|a| a.command(cmd));
+        defer(hwnd, cmd);
+    }
+}
+
+thread_local! {
+    static QUEUE: RefCell<std::collections::VecDeque<Cmd>> = const { RefCell::new(std::collections::VecDeque::new()) };
+}
+
+/// Polecenia wykonujemy z kolejki, a nie od razu: w trakcie obsługi
+/// wiadomości wysłanej przez inny proces (np. WM_COPYDATA) Windows
+/// blokuje wywołania COM do Eksploratora, a ustawianie tapety ich wymaga.
+fn defer(hwnd: HWND, cmd: Cmd) {
+    QUEUE.with(|q| q.borrow_mut().push_back(cmd));
+    unsafe {
+        let _ = PostMessageW(Some(hwnd), WM_RUN_QUEUE, WPARAM(0), LPARAM(0));
     }
 }
 
@@ -389,10 +407,14 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         WM_TRAY => {
             match lp.0 as u32 {
                 WM_RBUTTONUP | WM_CONTEXTMENU => show_menu(hwnd),
-                WM_LBUTTONDBLCLK => {
-                    with_app(|a| a.command(Cmd::Load));
-                }
+                WM_LBUTTONDBLCLK => defer(hwnd, Cmd::Load),
                 _ => {}
+            }
+            LRESULT(0)
+        }
+        WM_RUN_QUEUE => {
+            while let Some(cmd) = QUEUE.with(|q| q.borrow_mut().pop_front()) {
+                with_app(|a| a.command(cmd));
             }
             LRESULT(0)
         }
@@ -405,15 +427,9 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 String::from_utf16_lossy(s).trim_end_matches('\0').to_string()
             };
             match cds.dwData {
-                COPY_OPEN_FILE => {
-                    with_app(|a| a.open_file(&text));
-                }
-                COPY_EXIT => {
-                    with_app(|a| a.exit());
-                }
-                COPY_PING => {
-                    with_app(|a| a.balloon("AsciiTapeta już działa", "Ikona programu jest w zasobniku obok zegara (czasem pod strzałką ^).", false));
-                }
+                COPY_OPEN_FILE => defer(hwnd, Cmd::OpenFile(text)),
+                COPY_EXIT => defer(hwnd, Cmd::Exit),
+                COPY_PING => defer(hwnd, Cmd::Ping),
                 _ => {}
             }
             LRESULT(1)

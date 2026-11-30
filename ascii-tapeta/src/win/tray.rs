@@ -98,6 +98,10 @@ pub enum Cmd {
     OpenConfig,
     Reload,
     Exit,
+    /// Plik przekazany z drugiej kopii programu albo okna wyboru pliku.
+    OpenFile(String),
+    /// Ktoś uruchomił program drugi raz bez pliku.
+    Ping,
 }
 
 pub const FONT_SIZES: &[u32] = &[6, 8, 10, 12, 14, 16, 20, 24, 32, 48];

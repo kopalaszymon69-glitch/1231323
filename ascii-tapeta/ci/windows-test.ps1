@@ -24,7 +24,7 @@ function Shot($name) {
   } catch { Log "Zrzut $name nieudany: $_" }
 }
 function Wall { (Get-ItemProperty 'HKCU:\Control Panel\Desktop').WallPaper }
-function Measure($label, $seconds) {
+function Measure-App($label, $seconds) {
   $p = Get-Process AsciiTapeta -ErrorAction SilentlyContinue | Select-Object -First 1
   if (-not $p) { Log "$label : proces nie działa"; return }
   $c0 = $p.TotalProcessorTime.TotalMilliseconds
@@ -53,7 +53,7 @@ Start-Process $exe
 Start-Sleep 12
 Log "Tapeta po starcie: $(Wall)"
 Shot "1_start_ekran_powitalny"
-Measure "Tryb statyczny (ekran powitalny)" 60
+Measure-App "Tryb statyczny (ekran powitalny)" 60
 
 Start-Process $exe -ArgumentList "`"$root\ci\krajobraz.jpg`"" -Wait
 Start-Sleep 10
@@ -64,7 +64,7 @@ Start-Process $exe -ArgumentList "`"$root\ci\napis.txt`"" -Wait
 Start-Sleep 10
 Log "Tapeta po wczytaniu TXT: $(Wall)"
 Shot "3_tekst_txt"
-Measure "Tryb statyczny (po 3 zmianach tapety)" 30
+Measure-App "Tryb statyczny (po 3 zmianach tapety)" 30
 
 Start-Process $exe -ArgumentList "--exit" -Wait
 Start-Sleep 8
