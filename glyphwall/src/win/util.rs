@@ -75,3 +75,9 @@ pub fn trim_memory() {
         let _ = SetProcessWorkingSetSizeEx(GetCurrentProcess(), usize::MAX, usize::MAX, SETPROCESSWORKINGSETSIZEEX_FLAGS(0));
     }
 }
+
+/// Aktualny czas lokalny (dla zegarów).
+pub fn local_clock() -> crate::effects::Clock {
+    let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
+    crate::effects::Clock { h: t.wHour as u32, m: t.wMinute as u32, s: t.wSecond as u32, ms: t.wMilliseconds as u32 }
+}

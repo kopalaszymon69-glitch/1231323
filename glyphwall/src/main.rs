@@ -3,7 +3,7 @@
 #![allow(clippy::too_many_arguments)]
 
 #[allow(unused_imports)]
-use glyphwall::{builtin, charsets, color, config, convert, decode, grid, raster, render};
+use glyphwall::{builtin, charsets, color, config, convert, decode, effects, grid, raster, render};
 
 #[cfg(windows)]
 mod win;

@@ -1,0 +1,353 @@
+//! Tryb animowany: okna za ikonami pulpitu (po jednym na monitor albo
+//! jedno rozciągnięte) i rysowanie **tylko zmienionych komórek**.
+//!
+//! Nie trzymamy w pamięci obrazu całego ekranu – tylko siatkę znaków
+//! (ok. 200 KB) i mały bufor na kilka wierszy. Zmienione komórki są łączone
+//! w pasy i wysyłane do okna funkcją SetDIBitsToDevice.
+
+use super::desktop::{self, Host};
+use super::render::build_anim;
+use super::util::{local_clock, log, wide};
+use super::wallpaper::Monitor;
+use crate::color;
+use crate::config::{Config, Source};
+use crate::effects::Runner;
+use crate::grid::Grid;
+use crate::raster::Atlas;
+use std::time::Instant;
+use windows::core::{w, PCWSTR};
+use windows::Win32::Foundation::*;
+use windows::Win32::Graphics::Gdi::*;
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::UI::WindowsAndMessaging::*;
+
+pub const SURFACE_CLASS: PCWSTR = w!("GlyphwallSurface");
+/// Ile wierszy znaków łączymy w jedno wywołanie rysowania.
+const BAND: usize = 8;
+
+pub struct Surface {
+    pub hwnd: HWND,
+    pub monitor_id: String,
+    pub rect: RECT,
+    runner: Runner,
+    atlas: Atlas,
+    shown: Grid,
+    ox: i32,
+    oy: i32,
+    w: i32,
+    h: i32,
+    margin: u32,
+    buf: Vec<u32>,
+    /// Monitor zasłonięty innym oknem (zmaksymalizowanym itp.).
+    pub covered: bool,
+}
+
+fn bmi(w: i32, h: i32) -> BITMAPINFO {
+    BITMAPINFO {
+        bmiHeader: BITMAPINFOHEADER {
+            biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+            biWidth: w,
+            biHeight: -h,
+            biPlanes: 1,
+            biBitCount: 32,
+            biCompression: BI_RGB.0,
+            ..Default::default()
+        },
+        ..Default::default()
+    }
+}
+
+impl Surface {
+    pub fn is_static(&self) -> bool {
+        self.runner.is_static()
+    }
+
+    /// Zakres kolumn różniących się w wierszu `r` (albo None).
+    fn row_span(&self, r: usize) -> Option<(usize, usize)> {
+        let a = self.runner.grid.row(r);
+        let b = self.shown.row(r);
+        let first = a.iter().zip(b).position(|(x, y)| x != y)?;
+        let last = a.iter().zip(b).rposition(|(x, y)| x != y)?;
+        Some((first, last))
+    }
+
+    /// Rysuje pas wierszy r0..r1, kolumny c0..=c1, z siatki `src_shown`
+    /// (true – z tego, co już pokazane, false – z bieżącej klatki).
+    fn draw_band(&mut self, hdc: HDC, r0: usize, r1: usize, c0: usize, c1: usize, from_shown: bool) {
+        let (cw, ch) = (self.atlas.cw, self.atlas.ch);
+        let bw = (c1 - c0 + 1) * cw;
+        let bh = (r1 - r0) * ch;
+        if self.buf.len() < bw * bh {
+            self.buf.resize(bw * bh, 0);
+        }
+        let grid = if from_shown { &self.shown } else { &self.runner.grid };
+        for r in r0..r1 {
+            self.atlas.draw_cells(&grid.row(r)[c0..=c1], &mut self.buf, bw, 0, (r - r0) * ch);
+        }
+        let info = bmi(bw as i32, bh as i32);
+        unsafe {
+            SetDIBitsToDevice(
+                hdc,
+                self.ox + (c0 * cw) as i32,
+                self.oy + (r0 * ch) as i32,
+                bw as u32,
+                bh as u32,
+                0,
+                0,
+                0,
+                bh as u32,
+                self.buf.as_ptr() as *const _,
+                &info,
+                DIB_RGB_COLORS,
+            );
+        }
+    }
+
+    /// Wysyła na ekran tylko zmienione komórki. Zwraca liczbę narysowanych pasów.
+    fn present(&mut self, hdc: HDC) -> usize {
+        let rows = self.runner.grid.rows;
+        let mut bands = 0;
+        let mut r = 0;
+        while r < rows {
+            let Some((mut c0, mut c1)) = self.row_span(r) else {
+                r += 1;
+                continue;
+            };
+            let mut r1 = r + 1;
+            while r1 < rows && r1 - r < BAND {
+                match self.row_span(r1) {
+                    Some((a, b)) => {
+                        c0 = c0.min(a);
+                        c1 = c1.max(b);
+                        r1 += 1;
+                    }
+                    None => break,
+                }
+            }
+            self.draw_band(hdc, r, r1, c0, c1, false);
+            let cols = self.shown.cols;
+            self.shown.cells[r * cols..r1 * cols].copy_from_slice(&self.runner.grid.cells[r * cols..r1 * cols]);
+            bands += 1;
+            r = r1;
+        }
+        bands
+    }
+
+    /// Pełne przerysowanie (WM_PAINT): marginesy + wszystkie wiersze.
+    pub fn paint_all(&mut self, hdc: HDC) {
+        unsafe {
+            let brush = CreateSolidBrush(COLORREF(color::to_colorref(self.margin)));
+            let (cw, ch) = (self.atlas.cw as i32, self.atlas.ch as i32);
+            let gw = self.shown.cols as i32 * cw;
+            let gh = self.shown.rows as i32 * ch;
+            for rc in [
+                RECT { left: 0, top: 0, right: self.w, bottom: self.oy },
+                RECT { left: 0, top: self.oy + gh, right: self.w, bottom: self.h },
+                RECT { left: 0, top: self.oy, right: self.ox, bottom: self.oy + gh },
+                RECT { left: self.ox + gw, top: self.oy, right: self.w, bottom: self.oy + gh },
+            ] {
+                if rc.right > rc.left && rc.bottom > rc.top {
+                    FillRect(hdc, &rc, brush);
+                }
+            }
+            let _ = DeleteObject(brush.into());
+        }
+        let rows = self.shown.rows;
+        let cols = self.shown.cols;
+        if cols == 0 {
+            return;
+        }
+        let mut r = 0;
+        while r < rows {
+            let r1 = (r + BAND).min(rows);
+            self.draw_band(hdc, r, r1, 0, cols - 1, true);
+            r = r1;
+        }
+    }
+}
+
+pub struct Animator {
+    pub host: Host,
+    pub surfaces: Vec<Surface>,
+    last: Instant,
+}
+
+unsafe extern "system" fn surface_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    match msg {
+        WM_ERASEBKGND => LRESULT(1),
+        WM_NCHITTEST => LRESULT(HTTRANSPARENT as isize),
+        WM_MOUSEACTIVATE => LRESULT(MA_NOACTIVATE as isize),
+        WM_PAINT => {
+            let mut ps = PAINTSTRUCT::default();
+            let hdc = BeginPaint(hwnd, &mut ps);
+            super::app::paint_surface(hwnd, hdc);
+            let _ = EndPaint(hwnd, &ps);
+            LRESULT(0)
+        }
+        _ => DefWindowProcW(hwnd, msg, wp, lp),
+    }
+}
+
+pub fn register_class() {
+    unsafe {
+        let hinst = GetModuleHandleW(None).unwrap_or_default();
+        let wc = WNDCLASSW { lpfnWndProc: Some(surface_proc), hInstance: hinst.into(), lpszClassName: SURFACE_CLASS, ..Default::default() };
+        RegisterClassW(&wc);
+    }
+}
+
+impl Animator {
+    /// Tworzy okna animacji. `targets` – (identyfikator monitora, prostokąt, DPI, źródło).
+    pub fn start(targets: Vec<(String, RECT, u32, Source)>, cfg: &Config) -> Result<(Animator, Vec<String>), String> {
+        let host = desktop::find_host().ok_or("Nie znaleziono warstwy pulpitu (WorkerW)")?;
+        let mut surfaces = Vec::new();
+        let mut warnings = Vec::new();
+        let clock = local_clock();
+        for (i, (id, rect, dpi, src)) in targets.into_iter().enumerate() {
+            let (w, h) = (rect.right - rect.left, rect.bottom - rect.top);
+            let (effect, atlas) = match build_anim(&src, w as usize, h as usize, dpi, cfg) {
+                Ok(x) => x,
+                Err(e) => {
+                    warnings.push(e);
+                    build_anim(&Source::default(), w as usize, h as usize, dpi, cfg)?
+                }
+            };
+            let (cols, rows) = ((w as usize / atlas.cw).max(1), (h as usize / atlas.ch).max(1));
+            let runner = Runner::with_effect(effect, cols, rows, 0xC0FFEE + i as u64, clock);
+            let shown = runner.grid.clone();
+            let margin = crate::render::margin_color(&shown, 0);
+            let hwnd = unsafe {
+                let hinst = GetModuleHandleW(None).unwrap_or_default();
+                let title = wide("Glyphwall");
+                CreateWindowExW(
+                    WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW,
+                    SURFACE_CLASS,
+                    PCWSTR(title.as_ptr()),
+                    WS_POPUP,
+                    rect.left,
+                    rect.top,
+                    w,
+                    h,
+                    None,
+                    None,
+                    Some(hinst.into()),
+                    None,
+                )
+                .map_err(|e| format!("Nie można utworzyć okna animacji: {e}"))?
+            };
+            let mut s = Surface {
+                hwnd,
+                monitor_id: id,
+                rect,
+                ox: (w - (cols * atlas.cw) as i32) / 2,
+                oy: (h - (rows * atlas.ch) as i32) / 2,
+                w,
+                h,
+                margin,
+                buf: vec![0; w as usize * atlas.ch * 2],
+                runner,
+                atlas,
+                shown,
+                covered: false,
+            };
+            s.ox = s.ox.max(0);
+            s.oy = s.oy.max(0);
+            if !desktop::attach(hwnd, &host, rect) {
+                unsafe {
+                    let _ = DestroyWindow(hwnd);
+                }
+                for s in &surfaces {
+                    let s: &Surface = s;
+                    unsafe {
+                        let _ = DestroyWindow(s.hwnd);
+                    }
+                }
+                return Err("Nie udało się umieścić animacji za ikonami pulpitu".into());
+            }
+            log(&format!("Animacja: monitor {} ({}) {}x{} siatka {}x{} komórka {}x{} {:?}", i + 1, s.monitor_id, w, h, cols, rows, s.atlas.cw, s.atlas.ch, host.layout));
+            surfaces.push(s);
+        }
+        for s in &surfaces {
+            unsafe {
+                let _ = InvalidateRect(Some(s.hwnd), None, false);
+            }
+        }
+        Ok((Animator { host, surfaces, last: Instant::now() }, warnings))
+    }
+
+    /// Czy któraś powierzchnia potrzebuje kolejnych klatek.
+    pub fn needs_frames(&self, global_pause: bool, pause_covered: bool) -> bool {
+        !global_pause && self.surfaces.iter().any(|s| !s.is_static() && !(pause_covered && s.covered))
+    }
+
+    /// Po pauzie – żeby animacja nie "przeskoczyła".
+    pub fn reset_clock(&mut self) {
+        self.last = Instant::now();
+    }
+
+    /// Jedna klatka animacji.
+    pub fn tick(&mut self, pause_covered: bool) {
+        let now = Instant::now();
+        let dt = now.duration_since(self.last).as_secs_f32();
+        self.last = now;
+        let clock = local_clock();
+        for s in self.surfaces.iter_mut() {
+            if s.is_static() || (pause_covered && s.covered) {
+                continue;
+            }
+            s.runner.step(dt, clock);
+            unsafe {
+                let hdc = GetDC(Some(s.hwnd));
+                s.present(hdc);
+                ReleaseDC(Some(s.hwnd), hdc);
+            }
+        }
+    }
+
+    pub fn paint(&mut self, hwnd: HWND, hdc: HDC) -> bool {
+        if let Some(s) = self.surfaces.iter_mut().find(|s| s.hwnd == hwnd) {
+            s.paint_all(hdc);
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn repaint_all(&self) {
+        for s in &self.surfaces {
+            unsafe {
+                let _ = InvalidateRect(Some(s.hwnd), None, false);
+            }
+        }
+    }
+
+    pub fn stop(self) {
+        for s in &self.surfaces {
+            unsafe {
+                let _ = DestroyWindow(s.hwnd);
+            }
+        }
+        desktop::refresh(&self.host);
+    }
+
+    /// Czy okna nadal istnieją (Eksplorator mógł zostać uruchomiony ponownie).
+    pub fn alive(&self) -> bool {
+        self.surfaces.iter().all(|s| unsafe { IsWindow(Some(s.hwnd)).as_bool() })
+    }
+
+    pub fn monitor_rects(&self) -> Vec<RECT> {
+        self.surfaces.iter().map(|s| s.rect).collect()
+    }
+
+}
+
+/// Cele animacji wg ustawień: osobno na każdy monitor albo jeden rozciągnięty.
+pub fn targets(monitors: &[Monitor], cfg: &Config) -> Vec<(String, RECT, u32, Source)> {
+    if cfg.monitors == crate::config::MonitorMode::Span && monitors.len() > 1 {
+        let u = super::wallpaper::union_rect(monitors);
+        let dpi = monitors.iter().find(|m| m.rect.left <= 0 && m.rect.top <= 0 && m.rect.right > 0 && m.rect.bottom > 0).unwrap_or(&monitors[0]).dpi;
+        vec![("span".into(), u, dpi, cfg.source.clone())]
+    } else {
+        monitors.iter().map(|m| (m.id.clone(), m.rect, m.dpi, cfg.source_for(&m.id).clone())).collect()
+    }
+}

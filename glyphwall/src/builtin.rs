@@ -1,6 +1,6 @@
-//! Wbudowane tapety. W etapie 1: ekran powitalny.
-//! (W etapie 2 dochodzi tu 50 tapet animowanych.)
+//! Wbudowane tapety: ekran powitalny + 50 tapet animowanych (`effects`).
 
+use crate::effects::{self, Clock, Ctx, Effect};
 use crate::grid::{Cell, Grid};
 
 pub struct BuiltinInfo {
@@ -11,13 +11,47 @@ pub struct BuiltinInfo {
 pub const BUILTINS: &[BuiltinInfo] = &[BuiltinInfo { id: "welcome", name: "Glyphwall (ekran powitalny)" }];
 
 pub fn name_of(id: &str) -> &'static str {
-    BUILTINS.iter().find(|b| b.id == id).map(|b| b.name).unwrap_or("Ekran powitalny")
+    if let Some(e) = effects::find(id) {
+        return e.name;
+    }
+    BUILTINS.iter().find(|b| b.id == id).map(|b| b.name).unwrap_or("Glyphwall")
 }
 
-/// Statyczny obraz wbudowanej tapety.
-pub fn static_grid(id: &str, cols: usize, rows: usize) -> Grid {
-    match id {
-        _ => welcome(cols, rows),
+/// Statyczny obraz wbudowanej tapety (dla tapet animowanych – jeden kadr).
+pub fn static_grid(id: &str, cols: usize, rows: usize, clock: Clock) -> Grid {
+    effects::snapshot(id, cols, rows, clock).unwrap_or_else(|| welcome(cols, rows).0)
+}
+
+/// Animowana wersja wbudowanej tapety.
+pub fn effect(id: &str) -> Box<dyn Effect> {
+    match effects::find(id) {
+        Some(e) => (e.make)(),
+        None => Box::new(Welcome { cursor: (0, 0), t: 0.0, on: true }),
+    }
+}
+
+/// Ekran powitalny z migającym kursorem (2 zmiany komórki na sekundę).
+struct Welcome {
+    cursor: (i32, i32),
+    t: f32,
+    on: bool,
+}
+
+impl Effect for Welcome {
+    fn init(&mut self, g: &mut Grid, _cx: &mut Ctx) {
+        let (w, cur) = welcome(g.cols, g.rows);
+        g.cells.copy_from_slice(&w.cells);
+        self.cursor = cur;
+        self.on = true;
+        self.t = 0.0;
+    }
+    fn step(&mut self, g: &mut Grid, cx: &mut Ctx) {
+        self.t += cx.dt;
+        let on = (self.t / 0.6) as u32 % 2 == 0;
+        if on != self.on {
+            self.on = on;
+            g.set(self.cursor.0, self.cursor.1, Cell::new(if on { '_' } else { ' ' }, 0x33FF66, 0x0C0E10));
+        }
     }
 }
 
@@ -29,7 +63,7 @@ fn hash(x: u32, y: u32) -> u32 {
 
 /// Minimalistyczny ekran powitalny: ciemne tło z delikatną siatką kropek,
 /// nazwa programu z zielonym kursorem i cienka linia.
-fn welcome(cols: usize, rows: usize) -> Grid {
+fn welcome(cols: usize, rows: usize) -> (Grid, (i32, i32)) {
     let bg = 0x0C0E10;
     let mut g = Grid::new(cols, rows, Cell::new(' ', 0x000000, bg));
     // Siatka kropek – ledwo widoczna faktura.
@@ -53,16 +87,16 @@ fn welcome(cols: usize, rows: usize) -> Grid {
     g.set(tx + tw - 1, cy, Cell::new('_', 0x33FF66, bg));
     let line: String = std::iter::repeat('─').take(tw as usize).collect();
     g.put_str(tx, cy + 1, &line, 0x2A2F34, bg);
-    g
+    (g, (tx + tw - 1, cy))
 }
 
 #[cfg(test)]
 mod tests {
     #[test]
     fn welcome_fits_small_and_large() {
-        let g = super::static_grid("welcome", 10, 5);
+        let g = super::static_grid("welcome", 10, 5, Default::default());
         assert_eq!(g.cells.len(), 50);
-        let g = super::static_grid("welcome", 240, 70);
+        let g = super::static_grid("welcome", 240, 70, Default::default());
         assert!(g.cells.iter().any(|c| c.ch == '_'));
     }
 }

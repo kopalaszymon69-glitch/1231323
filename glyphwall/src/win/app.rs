@@ -1,20 +1,29 @@
 //! Główna logika programu: ukryte okno, reakcja na menu i zdarzenia systemu.
 
+use super::anim::{self, Animator};
+use super::pause;
 use super::render::{build_grid, write_png};
 use super::tray::{self, Cmd, MenuModel, Tray, COLOR_PRESETS, WM_TRAY};
 use super::util::{exe_path, log, trim_memory, wide};
 use super::wallpaper::{union_rect, Monitor, Wallpaper};
 use crate::builtin::{self, BUILTINS};
 use crate::charsets::{CHARSETS, CUSTOM_ID};
-use crate::config::{Config, MonitorMode, Paths, Source, State};
+use crate::config::{Config, Mode, MonitorMode, Paths, Source, State};
 use crate::decode;
+use crate::effects::{overlay::OVERLAYS, EFFECTS};
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicIsize, AtomicU32, Ordering};
 use windows::core::{w, HSTRING, PCWSTR};
 use windows::Win32::Foundation::*;
+use windows::Win32::Graphics::Gdi::HDC;
 use windows::Win32::System::DataExchange::COPYDATASTRUCT;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::Power::{RegisterPowerSettingNotification, POWERBROADCAST_SETTING};
+use windows::Win32::System::RemoteDesktop::WTSRegisterSessionNotification;
+use windows::Win32::System::SystemServices::{GUID_ACDC_POWER_SOURCE, GUID_CONSOLE_DISPLAY_STATE};
+use windows::Win32::System::Threading::{CancelWaitableTimer, CreateWaitableTimerExW, SetWaitableTimer, INFINITE};
+use windows::Win32::UI::Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK};
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
@@ -24,12 +33,17 @@ pub const COPY_PING: usize = 2;
 pub const COPY_EXIT: usize = 3;
 
 const WM_RUN_QUEUE: u32 = WM_APP + 2;
+const WM_CHECK_PAUSE: u32 = WM_APP + 3;
+const WM_REPAINT: u32 = WM_APP + 4;
 
 const TIMER_TRAY_RETRY: usize = 1;
 const TIMER_REAPPLY: usize = 2;
 const TIMER_CHECK_WP: usize = 3;
+const TIMER_PAUSE_CHECK: usize = 4;
+const TIMER_PAUSE_POLL: usize = 5;
 
 static TASKBAR_CREATED: AtomicU32 = AtomicU32::new(0);
+static MAIN_HWND: AtomicIsize = AtomicIsize::new(0);
 
 pub struct App {
     hwnd: HWND,
@@ -46,6 +60,14 @@ pub struct App {
     applying: bool,
     /// Czy nasza tapeta jest teraz ustawiona.
     static_active: bool,
+    /// Tryb animowany: okna za ikonami.
+    animator: Option<Animator>,
+    /// Zegar klatek (budzi program tylko wtedy, gdy animacja działa).
+    timer: HANDLE,
+    timer_on: bool,
+    timer_fps: u32,
+    flags: pause::Flags,
+    hook: Option<HWINEVENTHOOK>,
 }
 
 thread_local! {
@@ -85,6 +107,7 @@ impl App {
             cfg: self.cfg.clone(),
             monitors: self.monitors.iter().enumerate().map(|(i, m)| monitor_label(i, m)).collect(),
             target: self.target,
+            paused: self.flags.manual,
         }
     }
 
@@ -159,6 +182,45 @@ impl App {
                 }
                 self.apply();
             }
+            Cmd::Mode(m) => {
+                self.cfg.mode = m;
+                self.changed();
+            }
+            Cmd::Effect(i) => {
+                if let Some(e) = EFFECTS.get(i) {
+                    if self.cfg.mode == Mode::Static {
+                        // Wybór tapety animowanej = przejście do trybu animowanego.
+                        self.cfg.mode = Mode::Animated;
+                    }
+                    self.set_source(Source::Builtin { id: e.id.into() });
+                }
+            }
+            Cmd::Overlay(i) => {
+                if let Some(o) = OVERLAYS.get(i) {
+                    self.cfg.overlay_effect = o.0.into();
+                    self.changed();
+                }
+            }
+            Cmd::Fps(f) => {
+                self.cfg.fps = f;
+                self.save_cfg();
+                self.update_timer();
+            }
+            Cmd::Pause => {
+                self.flags.manual = !self.flags.manual;
+                self.update_timer();
+                self.update_tip();
+            }
+            Cmd::AutoPause(i) => {
+                match i {
+                    0 => self.cfg.pause_fullscreen = !self.cfg.pause_fullscreen,
+                    1 => self.cfg.pause_covered = !self.cfg.pause_covered,
+                    2 => self.cfg.pause_locked = !self.cfg.pause_locked,
+                    _ => self.cfg.pause_battery = !self.cfg.pause_battery,
+                }
+                self.save_cfg();
+                self.check_pause();
+            }
             Cmd::Exit => self.exit(),
             Cmd::OpenFile(p) => self.open_file(&p),
             Cmd::Ping => self.balloon("Glyphwall już działa", "Ikona programu jest w zasobniku obok zegara (czasem pod strzałką ^).", false),
@@ -224,15 +286,39 @@ impl App {
     pub fn apply(&mut self) {
         self.applying = true;
         let t0 = std::time::Instant::now();
-        let r = self.apply_static();
+        let r = match self.cfg.mode {
+            Mode::Static => {
+                self.stop_anim();
+                self.apply_static().map(|w| {
+                    self.static_active = true;
+                    w
+                })
+            }
+            Mode::Animated => {
+                // Pod animacją ma leżeć zwykła tapeta użytkownika.
+                if self.static_active || self.state.backup.is_some() {
+                    self.restore_wallpaper();
+                }
+                match self.start_anim() {
+                    Ok(w) => Ok(w),
+                    Err(e) => {
+                        log(&format!("Animacja niedostępna: {e}"));
+                        self.balloon("Nie udało się uruchomić animacji", &format!("{e}. Ustawiam tapetę statyczną."), true);
+                        self.apply_static().map(|w| {
+                            self.static_active = true;
+                            w
+                        })
+                    }
+                }
+            }
+        };
         self.applying = false;
         match r {
             Ok(warnings) => {
-                self.static_active = true;
                 if !warnings.is_empty() {
                     self.balloon("Część tapet nie została wczytana", &warnings.join("\n"), true);
                 }
-                log(&format!("Tapeta ustawiona w {} ms", t0.elapsed().as_millis()));
+                log(&format!("Tapeta ustawiona w {} ms ({:?})", t0.elapsed().as_millis(), self.cfg.mode));
             }
             Err(e) => {
                 log(&format!("Błąd: {e}"));
@@ -243,12 +329,119 @@ impl App {
         trim_memory();
     }
 
+    // ---------------------------------------------------------------------
+    // Tryb animowany
+    // ---------------------------------------------------------------------
+
+    fn start_anim(&mut self) -> Result<Vec<String>, String> {
+        self.stop_anim();
+        let mons = Wallpaper::new().monitors();
+        self.monitors = mons.clone();
+        let (a, warnings) = Animator::start(anim::targets(&mons, &self.cfg), &self.cfg)?;
+        self.animator = Some(a);
+        unsafe {
+            if self.hook.is_none() {
+                let h = SetWinEventHook(0x0003, 0x0017, None, Some(win_event), 0, 0, 0x0000 | 0x0002);
+                if !h.is_invalid() {
+                    self.hook = Some(h);
+                }
+            }
+            SetTimer(Some(self.hwnd), TIMER_PAUSE_POLL, 1500, None);
+        }
+        self.check_pause();
+        Ok(warnings)
+    }
+
+    fn stop_anim(&mut self) {
+        if let Some(a) = self.animator.take() {
+            a.stop();
+        }
+        unsafe {
+            let _ = KillTimer(Some(self.hwnd), TIMER_PAUSE_POLL);
+            if let Some(h) = self.hook.take() {
+                let _ = UnhookWinEvent(h);
+            }
+        }
+        self.update_timer();
+    }
+
+    fn global_pause(&self) -> bool {
+        let f = &self.flags;
+        f.manual
+            || f.display_off
+            || (self.cfg.pause_locked && f.locked)
+            || (self.cfg.pause_battery && f.battery)
+            || (self.cfg.pause_fullscreen && f.fullscreen)
+    }
+
+    /// Sprawdza warunki pauzy (pełny ekran, zasłonięty pulpit, bateria).
+    fn check_pause(&mut self) {
+        let Some(a) = self.animator.as_mut() else {
+            self.update_timer();
+            return;
+        };
+        if !a.alive() {
+            // Eksplorator został zrestartowany – okna zniknęły.
+            unsafe {
+                SetTimer(Some(self.hwnd), TIMER_REAPPLY, 1500, None);
+            }
+            return;
+        }
+        self.flags.fullscreen = pause::fullscreen_app();
+        self.flags.battery = pause::on_battery();
+        let cov = pause::covered(&a.monitor_rects());
+        for (s, c) in a.surfaces.iter_mut().zip(cov) {
+            if s.covered && !c {
+                // Odsłonięty pulpit: dorysuj to, co mogło się nie odświeżyć.
+                unsafe {
+                    let _ = windows::Win32::Graphics::Gdi::InvalidateRect(Some(s.hwnd), None, false);
+                }
+            }
+            s.covered = c;
+        }
+        self.update_timer();
+    }
+
+    /// Włącza zegar klatek tylko wtedy, gdy coś faktycznie trzeba animować.
+    fn update_timer(&mut self) {
+        let need = !self.global_pause() && self.animator.as_ref().is_some_and(|a| a.needs_frames(false, self.cfg.pause_covered));
+        let fps = self.cfg.fps.clamp(1, 60);
+        unsafe {
+            if need && (!self.timer_on || self.timer_fps != fps) {
+                let period = (1000 / fps).max(1);
+                let due: i64 = -(period as i64) * 10_000;
+                if SetWaitableTimer(self.timer, &due, period as i32, None, None, false).is_ok() {
+                    if !self.timer_on {
+                        if let Some(a) = self.animator.as_mut() {
+                            a.reset_clock();
+                        }
+                    }
+                    self.timer_on = true;
+                    self.timer_fps = fps;
+                    log(&format!("Animacja: start ({fps} FPS)"));
+                }
+            } else if !need && self.timer_on {
+                let _ = CancelWaitableTimer(self.timer);
+                self.timer_on = false;
+                log(&format!("Animacja: pauza {:?}", self.flags));
+            }
+        }
+    }
+
+    fn tick(&mut self) {
+        let pc = self.cfg.pause_covered;
+        if let Some(a) = self.animator.as_mut() {
+            a.tick(pc);
+        }
+    }
+
     fn update_tip(&self) {
         let name = match &self.cfg.source {
             Source::Builtin { id } => builtin::name_of(id).to_string(),
             Source::File { path } => Path::new(path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
         };
-        self.tray.set_tip(&format!("Glyphwall – {name}"));
+        let state = if self.flags.manual { " (pauza)" } else { "" };
+        self.tray.set_tip(&format!("Glyphwall – {name}{state}"));
     }
 
     fn apply_static(&mut self) -> Result<Vec<String>, String> {
@@ -309,6 +502,7 @@ impl App {
     }
 
     fn exit(&mut self) {
+        self.stop_anim();
         self.restore_wallpaper();
         self.tray.remove();
         self.save_cfg();
@@ -318,14 +512,19 @@ impl App {
     }
 
     fn on_timer(&mut self, id: usize) {
+        if id == TIMER_PAUSE_POLL {
+            self.check_pause();
+            return;
+        }
         unsafe {
             let _ = KillTimer(Some(self.hwnd), id);
         }
         match id {
             TIMER_TRAY_RETRY => self.add_tray(),
+            TIMER_PAUSE_CHECK => self.check_pause(),
             TIMER_REAPPLY => {
                 self.monitors.clear();
-                if self.static_active {
+                if self.static_active || self.animator.is_some() {
                     self.apply();
                 }
             }
@@ -438,7 +637,60 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             with_app(|a| a.on_timer(wp.0));
             LRESULT(0)
         }
-        WM_DISPLAYCHANGE => {
+        WM_CHECK_PAUSE => {
+            // Zmiana okna na pierwszym planie itp. – sprawdź za chwilę.
+            SetTimer(Some(hwnd), TIMER_PAUSE_CHECK, 300, None);
+            LRESULT(0)
+        }
+        WM_REPAINT => {
+            with_app(|a| {
+                if let Some(an) = &a.animator {
+                    an.repaint_all();
+                }
+            });
+            LRESULT(0)
+        }
+        WM_WTSSESSION_CHANGE => {
+            // 7 = blokada, 8 = odblokowanie, 2/1 = odłączenie/podłączenie konsoli
+            let code = wp.0 as u32;
+            with_app(|a| {
+                match code {
+                    7 | 2 => a.flags.locked = true,
+                    8 | 1 => a.flags.locked = false,
+                    _ => {}
+                }
+                a.update_timer();
+            });
+            LRESULT(0)
+        }
+        WM_POWERBROADCAST => {
+            match wp.0 as u32 {
+                0x8013 => {
+                    // PBT_POWERSETTINGCHANGE: ekran włączony/wyłączony, zasilanie
+                    let ps = &*(lp.0 as *const POWERBROADCAST_SETTING);
+                    let v = ps.Data[0];
+                    let guid = ps.PowerSetting;
+                    with_app(|a| {
+                        if guid == GUID_CONSOLE_DISPLAY_STATE {
+                            a.flags.display_off = v == 0;
+                        } else if guid == GUID_ACDC_POWER_SOURCE {
+                            a.flags.battery = v != 0;
+                        }
+                        a.update_timer();
+                    });
+                }
+                0x000A => {
+                    with_app(|a| a.check_pause());
+                }
+                0x0012 | 0x0007 => {
+                    // Wybudzenie ze snu – sprawdź okna i pauzę.
+                    SetTimer(Some(hwnd), TIMER_PAUSE_CHECK, 1000, None);
+                }
+                _ => {}
+            }
+            LRESULT(1)
+        }
+        WM_DISPLAYCHANGE | WM_DPICHANGED => {
             // Zmiana rozdzielczości / podłączenie monitora: przerysuj po chwili.
             SetTimer(Some(hwnd), TIMER_REAPPLY, 2000, None);
             LRESULT(0)
@@ -471,10 +723,13 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             LRESULT(0)
         }
         m if m != 0 && m == TASKBAR_CREATED.load(Ordering::Relaxed) => {
-            // Eksplorator został uruchomiony ponownie – ikona zniknęła.
+            // Eksplorator został uruchomiony ponownie – ikona i okna animacji zniknęły.
             with_app(|a| {
                 a.tray_retries = 0;
                 a.add_tray();
+                if a.animator.is_some() {
+                    SetTimer(Some(hwnd), TIMER_REAPPLY, 1500, None);
+                }
             });
             LRESULT(0)
         }
@@ -522,6 +777,17 @@ pub fn run(paths: Paths, file_arg: Option<String>) {
             .map(|h| HICON(h.0))
             .unwrap_or(big_icon);
 
+        MAIN_HWND.store(hwnd.0 as isize, Ordering::Relaxed);
+        anim::register_class();
+        let _ = WTSRegisterSessionNotification(hwnd, 0);
+        let _ = RegisterPowerSettingNotification(HANDLE(hwnd.0), &GUID_CONSOLE_DISPLAY_STATE, DEVICE_NOTIFY_WINDOW_HANDLE);
+        let _ = RegisterPowerSettingNotification(HANDLE(hwnd.0), &GUID_ACDC_POWER_SOURCE, DEVICE_NOTIFY_WINDOW_HANDLE);
+        // Zegar wysokiej rozdzielczości (Windows 10 1803+), bez podnoszenia
+        // rozdzielczości zegara całego systemu.
+        let timer = CreateWaitableTimerExW(None, PCWSTR::null(), 0x2, 0x1F0003)
+            .or_else(|_| CreateWaitableTimerExW(None, PCWSTR::null(), 0, 0x1F0003))
+            .unwrap_or_default();
+
         let first_run = !paths.config.exists();
         let (cfg, cfg_err) = Config::load(&paths.config);
         let state = State::load(&paths.state);
@@ -538,6 +804,12 @@ pub fn run(paths: Paths, file_arg: Option<String>) {
             monitors: Vec::new(),
             applying: false,
             static_active: false,
+            animator: None,
+            timer,
+            timer_on: false,
+            timer_fps: 0,
+            flags: pause::Flags { battery: pause::on_battery(), ..Default::default() },
+            hook: None,
         };
         APP.with(|a| *a.borrow_mut() = Some(app));
         with_app(|a| {
@@ -558,13 +830,44 @@ pub fn run(paths: Paths, file_arg: Option<String>) {
             }
         });
 
+        // Pętla programu: czekamy na wiadomości systemu albo na zegar klatek.
+        // Gdy animacja stoi (pauza, tryb statyczny), program w ogóle się nie budzi.
         let mut msg = MSG::default();
-        while GetMessageW(&mut msg, None, 0, 0).as_bool() {
-            let _ = TranslateMessage(&msg);
-            DispatchMessageW(&msg);
+        'outer: loop {
+            let on = with_app(|a| a.timer_on).unwrap_or(false);
+            let handles = [timer];
+            let r = MsgWaitForMultipleObjectsEx(if on { Some(&handles[..]) } else { None }, INFINITE, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+            if on && r.0 == 0 {
+                with_app(|a| a.tick());
+            }
+            while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
+                if msg.message == WM_QUIT {
+                    break 'outer;
+                }
+                let _ = TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
         }
         APP.with(|a| a.borrow_mut().take());
     }
+}
+
+/// WM_PAINT okna animacji.
+pub fn paint_surface(hwnd: HWND, hdc: HDC) {
+    let done = with_app(|a| a.animator.as_mut().is_some_and(|an| an.paint(hwnd, hdc))).unwrap_or(false);
+    if !done {
+        // Stan programu chwilowo zajęty – dorysujemy za moment.
+        let main = HWND(MAIN_HWND.load(Ordering::Relaxed) as *mut _);
+        unsafe {
+            let _ = PostMessageW(Some(main), WM_REPAINT, WPARAM(0), LPARAM(0));
+        }
+    }
+}
+
+/// Zmiana okna na pierwszym planie, minimalizacja itp. (z innych programów).
+unsafe extern "system" fn win_event(_: HWINEVENTHOOK, _: u32, _: HWND, _: i32, _: i32, _: u32, _: u32) {
+    let main = HWND(MAIN_HWND.load(Ordering::Relaxed) as *mut _);
+    let _ = PostMessageW(Some(main), WM_CHECK_PAUSE, WPARAM(0), LPARAM(0));
 }
 
 /// Zapasowe przywrócenie tapety (np. po awarii programu).

@@ -3,7 +3,8 @@
 use super::util::{copy_to_buf, wide};
 use crate::builtin::BUILTINS;
 use crate::charsets::{CHARSETS, CUSTOM_ID};
-use crate::config::{Config, MonitorMode, Source};
+use crate::config::{Config, Mode, MonitorMode, Source};
+use crate::effects::{overlay::OVERLAYS, CATEGORIES, EFFECTS};
 use crate::convert::{ColorMode, Fit};
 use windows::core::PCWSTR;
 use windows::Win32::Foundation::{HWND, POINT};
@@ -98,6 +99,14 @@ pub enum Cmd {
     OpenConfig,
     Reload,
     Exit,
+    Mode(Mode),
+    /// Indeks w `effects::EFFECTS`.
+    Effect(usize),
+    Overlay(usize),
+    Fps(u32),
+    Pause,
+    /// 0 – pełny ekran, 1 – zasłonięty pulpit, 2 – blokada, 3 – bateria
+    AutoPause(usize),
     /// Plik przekazany z drugiej kopii programu albo okna wyboru pliku.
     OpenFile(String),
     /// Ktoś uruchomił program drugi raz bez pliku.
@@ -105,6 +114,7 @@ pub enum Cmd {
 }
 
 pub const FONT_SIZES: &[u32] = &[6, 8, 10, 12, 14, 16, 20, 24, 32, 48];
+pub const FPS: &[u32] = &[5, 8, 10, 12, 15, 20, 24, 30];
 pub const LEVELS: &[i32] = &[-60, -40, -20, 0, 20, 40, 60];
 
 pub struct ColorPreset {
@@ -132,6 +142,7 @@ pub struct MenuModel {
     /// Opisy monitorów, np. "Monitor 1 (1920×1080)".
     pub monitors: Vec<String>,
     pub target: Option<usize>,
+    pub paused: bool,
 }
 
 // Zakresy identyfikatorów poleceń.
@@ -153,7 +164,14 @@ const ID_INVERT: u32 = 950;
 const ID_REFRESH: u32 = 960;
 const ID_OPEN_CFG: u32 = 961;
 const ID_RELOAD: u32 = 962;
+const ID_MODE_ANIM: u32 = 970;
+const ID_MODE_STATIC: u32 = 971;
+const ID_PAUSE: u32 = 972;
 const ID_EXIT: u32 = 999;
+const ID_EFFECT: u32 = 1000;
+const ID_OVERLAY: u32 = 1100;
+const ID_FPS: u32 = 1150;
+const ID_AUTO: u32 = 1200;
 
 struct Menu(HMENU);
 
@@ -211,6 +229,24 @@ fn signed(v: i32) -> String {
 fn build(m: &MenuModel) -> Menu {
     let c = &m.cfg;
     let root = Menu::new();
+    let anim = c.mode == Mode::Animated;
+
+    // Tapety animowane w kategoriach.
+    let walls = Menu::new();
+    let welcome_on = matches!(&c.source, Source::Builtin { id } if id == "welcome");
+    for (i, b) in BUILTINS.iter().enumerate() {
+        walls.radio(ID_BUILTIN + i as u32, b.name, welcome_on);
+    }
+    walls.sep();
+    for cat in CATEGORIES {
+        let sub = Menu::new();
+        for (i, e) in EFFECTS.iter().enumerate().filter(|(_, e)| e.category == *cat) {
+            let cur = matches!(&c.source, Source::Builtin { id } if id == e.id);
+            sub.radio(ID_EFFECT + i as u32, e.name, cur);
+        }
+        walls.sub(cat, sub);
+    }
+    root.sub("Tapety animowane (50)", walls);
     root.item(ID_LOAD, "Wczytaj obraz / GIF / TXT…", false, true);
 
     let recent = Menu::new();
@@ -223,12 +259,29 @@ fn build(m: &MenuModel) -> Menu {
     }
     root.sub("Ostatnie pliki", recent);
 
-    let bi = Menu::new();
-    for (i, b) in BUILTINS.iter().enumerate() {
-        let cur = matches!(&c.source, Source::Builtin { id } if id == b.id);
-        bi.radio(ID_BUILTIN + i as u32, b.name, cur);
+    let ov = Menu::new();
+    for (i, (id, name)) in OVERLAYS.iter().enumerate() {
+        ov.radio(ID_OVERLAY + i as u32, name, c.overlay_effect == *id || (i == 0 && !OVERLAYS.iter().any(|o| o.0 == c.overlay_effect)));
     }
-    root.sub("Wbudowane tapety", bi);
+    root.sub("Efekt na obrazie", ov);
+    root.sep();
+
+    root.radio(ID_MODE_ANIM, "Tryb animowany (za ikonami)", anim);
+    root.radio(ID_MODE_STATIC, "Tryb statyczny (0% CPU)", !anim);
+    root.item(ID_PAUSE, "Pauza", m.paused, anim);
+
+    let fps = Menu::new();
+    for (i, f) in FPS.iter().enumerate() {
+        fps.radio(ID_FPS + i as u32, &format!("{f} FPS"), c.fps == *f);
+    }
+    root.sub("Płynność animacji", fps);
+
+    let auto = Menu::new();
+    auto.item(ID_AUTO, "Gdy gra lub film jest na pełnym ekranie", c.pause_fullscreen, true);
+    auto.item(ID_AUTO + 1, "Gdy pulpit jest zasłonięty oknem", c.pause_covered, true);
+    auto.item(ID_AUTO + 2, "Gdy ekran jest zablokowany", c.pause_locked, true);
+    auto.item(ID_AUTO + 3, "Gdy laptop działa na baterii", c.pause_battery, true);
+    root.sub("Automatyczna pauza", auto);
 
     if m.monitors.len() > 1 {
         let mons = Menu::new();
@@ -244,46 +297,44 @@ fn build(m: &MenuModel) -> Menu {
         }
         root.sub("Kilka monitorów", mons);
     }
-    root.sep();
 
+    // Wygląd obrazów i tekstu.
+    let look = Menu::new();
+    let fs = Menu::new();
+    for (i, s) in FONT_SIZES.iter().enumerate() {
+        fs.radio(ID_FONT + i as u32, &format!("{s} px"), c.font_size == *s);
+    }
+    look.sub("Rozmiar znaków", fs);
     let cs = Menu::new();
     for (i, s) in CHARSETS.iter().enumerate() {
         cs.radio(ID_CHARSET + i as u32, s.name, c.charset == s.id);
     }
     cs.radio(ID_CHARSET_CUSTOM, &format!("Własny  ({})", c.custom_charset.chars().take(20).collect::<String>()), c.charset == CUSTOM_ID);
-    root.sub("Zestaw znaków", cs);
-
-    let fs = Menu::new();
-    for (i, s) in FONT_SIZES.iter().enumerate() {
-        fs.radio(ID_FONT + i as u32, &format!("{s} px"), c.font_size == *s);
-    }
-    root.sub("Rozmiar czcionki", fs);
-
+    look.sub("Zestaw znaków (obrazy)", cs);
     let co = Menu::new();
     let (fg, bg) = (c.fg(), c.bg());
     for (i, p) in COLOR_PRESETS.iter().enumerate() {
         let cur = p.mode == c.color_mode && p.bg == bg && (p.mode == ColorMode::Original || p.fg == fg);
         co.radio(ID_COLORS + i as u32, p.name, cur);
     }
-    root.sub("Kolory", co);
-
+    look.sub("Kolory (obrazy i tekst)", co);
     let br = Menu::new();
     for (i, v) in LEVELS.iter().enumerate() {
         br.radio(ID_BRIGHT + i as u32, &signed(*v), c.brightness == *v);
     }
-    root.sub("Jasność", br);
+    look.sub("Jasność", br);
     let ct = Menu::new();
     for (i, v) in LEVELS.iter().enumerate() {
         ct.radio(ID_CONTRAST + i as u32, &signed(*v), c.contrast == *v);
     }
-    root.sub("Kontrast", ct);
-
+    look.sub("Kontrast", ct);
     let fit = Menu::new();
     fit.radio(ID_FIT, "Wypełnij ekran (przytnij brzegi)", c.fit == Fit::Fill);
     fit.radio(ID_FIT + 1, "Zmieść cały obraz", c.fit == Fit::Fit);
     fit.radio(ID_FIT + 2, "Rozciągnij", c.fit == Fit::Stretch);
-    root.sub("Dopasowanie obrazu", fit);
-    root.item(ID_INVERT, "Odwróć jasność", c.invert, true);
+    look.sub("Dopasowanie obrazu", fit);
+    look.item(ID_INVERT, "Odwróć jasność", c.invert, true);
+    root.sub("Wygląd", look);
     root.sep();
     root.item(ID_REFRESH, "Odśwież tapetę", false, true);
     root.item(ID_OPEN_CFG, "Otwórz plik ustawień (JSON)", false, true);
@@ -306,6 +357,9 @@ fn decode(id: u32) -> Option<Cmd> {
         ID_OPEN_CFG => Cmd::OpenConfig,
         ID_RELOAD => Cmd::Reload,
         ID_EXIT => Cmd::Exit,
+        ID_MODE_ANIM => Cmd::Mode(Mode::Animated),
+        ID_MODE_STATIC => Cmd::Mode(Mode::Static),
+        ID_PAUSE => Cmd::Pause,
         _ => {
             if let Some(i) = r(ID_RECENT, 10) {
                 Cmd::Recent(i)
@@ -325,6 +379,14 @@ fn decode(id: u32) -> Option<Cmd> {
                 Cmd::Contrast(LEVELS[i])
             } else if let Some(i) = r(ID_FIT, 3) {
                 Cmd::Fit([Fit::Fill, Fit::Fit, Fit::Stretch][i])
+            } else if let Some(i) = r(ID_EFFECT, EFFECTS.len()) {
+                Cmd::Effect(i)
+            } else if let Some(i) = r(ID_OVERLAY, OVERLAYS.len()) {
+                Cmd::Overlay(i)
+            } else if let Some(i) = r(ID_FPS, FPS.len()) {
+                Cmd::Fps(FPS[i])
+            } else if let Some(i) = r(ID_AUTO, 4) {
+                Cmd::AutoPause(i)
             } else {
                 return None;
             }

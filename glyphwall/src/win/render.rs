@@ -18,5 +18,10 @@ pub fn make_atlas(cfg: &Config, px: i32) -> Result<Atlas, String> {
 
 pub fn build_grid(src: &Source, w: usize, h: usize, dpi: u32, cfg: &Config) -> Result<(Grid, Atlas), String> {
     let mut f = |px: i32| make_atlas(cfg, px);
-    crate::render::build_grid(src, w, h, font_px(cfg, dpi), cfg, &mut f)
+    crate::render::build_grid(src, w, h, font_px(cfg, dpi), cfg, super::util::local_clock(), &mut f)
+}
+
+pub fn build_anim(src: &Source, w: usize, h: usize, dpi: u32, cfg: &Config) -> Result<(Box<dyn crate::effects::Effect>, Atlas), String> {
+    let mut f = |px: i32| make_atlas(cfg, px);
+    crate::render::build_anim(src, w, h, font_px(cfg, dpi), cfg, &mut f)
 }

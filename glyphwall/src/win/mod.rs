@@ -1,6 +1,9 @@
 //! Część programu specyficzna dla Windows.
 
+mod anim;
 mod app;
+mod desktop;
+mod pause;
 mod glyphs;
 mod render;
 mod tray;

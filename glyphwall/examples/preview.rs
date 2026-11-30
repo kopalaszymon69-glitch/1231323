@@ -157,7 +157,7 @@ fn main() {
     let (w, h): (usize, usize) = (args[2].parse().unwrap(), args[3].parse().unwrap());
     let t0 = std::time::Instant::now();
     let mut mk = |px: i32| Ok(Atlas::new(Box::new(TtfGlyphs::new(px))));
-    let (grid, mut atlas) = glyphwall::render::build_grid(&src, w, h, cfg.font_size as i32, &cfg, &mut mk).unwrap();
+    let (grid, mut atlas) = glyphwall::render::build_grid(&src, w, h, cfg.font_size as i32, &cfg, Default::default(), &mut mk).unwrap();
     glyphwall::render::write_png(&grid, &mut atlas, w, h, cfg.bg(), std::path::Path::new(&args[1])).unwrap();
     println!("{}x{} → siatka {}x{}, komórka {}x{}, {} ms", w, h, grid.cols, grid.rows, atlas.cw, atlas.ch, t0.elapsed().as_millis());
 }

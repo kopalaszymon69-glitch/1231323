@@ -41,9 +41,18 @@ impl Default for Source {
     }
 }
 
+fn zero() -> u32 {
+    0
+}
+
+/// Wersja formatu ustawień (do automatycznych poprawek po aktualizacji).
+pub const CONFIG_VERSION: u32 = 2;
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
+    #[serde(default = "zero")]
+    pub config_version: u32,
     pub mode: Mode,
     pub source: Source,
     pub monitors: MonitorMode,
@@ -80,7 +89,8 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Config {
-            mode: Mode::Static,
+            config_version: CONFIG_VERSION,
+            mode: Mode::Animated,
             source: Source::default(),
             monitors: MonitorMode::Separate,
             monitor_sources: BTreeMap::new(),
@@ -161,6 +171,11 @@ impl Config {
         match std::fs::read_to_string(path) {
             Ok(text) => match serde_json::from_str::<Config>(text.trim_start_matches('\u{feff}')) {
                 Ok(mut c) => {
+                    if c.config_version < 2 {
+                        // Wersja 2: domyślnie tryb animowany.
+                        c.mode = Mode::Animated;
+                    }
+                    c.config_version = CONFIG_VERSION;
                     c.sanitize();
                     (c, None)
                 }
@@ -281,6 +296,6 @@ mod tests {
         let t = serde_json::to_string(&c).unwrap();
         let d: Config = serde_json::from_str(&t).unwrap();
         assert_eq!(d.fg_color, c.fg_color);
-        assert_eq!(d.mode, Mode::Static);
+        assert_eq!(d.mode, Mode::Animated);
     }
 }

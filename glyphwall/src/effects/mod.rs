@@ -60,6 +60,10 @@ pub trait Effect {
     fn init(&mut self, g: &mut Grid, cx: &mut Ctx);
     /// Kolejna klatka: zaktualizuj komórki siatki.
     fn step(&mut self, g: &mut Grid, cx: &mut Ctx);
+    /// `true`, jeśli obraz nigdy się nie zmienia (program nie musi się budzić).
+    fn is_static(&self) -> bool {
+        false
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -167,6 +171,10 @@ impl Runner {
         let mut grid = Grid::new(cols.max(1), rows.max(1), Cell::new(' ', 0xFFFFFF, 0));
         effect.init(&mut grid, &mut cx);
         Runner { effect, cx, grid }
+    }
+
+    pub fn is_static(&self) -> bool {
+        self.effect.is_static()
     }
 
     /// Następna klatka po `dt` sekundach.

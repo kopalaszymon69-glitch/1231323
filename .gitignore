@@ -2,3 +2,4 @@ glyphwall/target/
 *.log
 !glyphwall/ci-results/*.log
 .DS_Store
+.claude/
