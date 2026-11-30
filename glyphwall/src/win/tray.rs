@@ -238,15 +238,19 @@ fn build(m: &MenuModel) -> Menu {
         walls.radio(ID_BUILTIN + i as u32, b.name, welcome_on);
     }
     walls.sep();
+    let ready = EFFECTS.iter().filter(|e| crate::effects::is_ready(e)).count();
     for cat in CATEGORIES {
+        if !EFFECTS.iter().any(|e| e.category == *cat && crate::effects::is_ready(e)) {
+            continue;
+        }
         let sub = Menu::new();
-        for (i, e) in EFFECTS.iter().enumerate().filter(|(_, e)| e.category == *cat) {
+        for (i, e) in EFFECTS.iter().enumerate().filter(|(_, e)| e.category == *cat && crate::effects::is_ready(e)) {
             let cur = matches!(&c.source, Source::Builtin { id } if id == e.id);
             sub.radio(ID_EFFECT + i as u32, e.name, cur);
         }
         walls.sub(cat, sub);
     }
-    root.sub("Tapety animowane (50)", walls);
+    root.sub(&format!("Tapety animowane ({ready})"), walls);
     root.item(ID_LOAD, "Wczytaj obraz / GIF / TXT…", false, true);
 
     let recent = Menu::new();

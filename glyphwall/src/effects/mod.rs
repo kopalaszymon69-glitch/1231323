@@ -64,6 +64,10 @@ pub trait Effect {
     fn is_static(&self) -> bool {
         false
     }
+    /// Tylko dla tymczasowej zaślepki (tapeta jeszcze niegotowa).
+    fn is_placeholder(&self) -> bool {
+        false
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -148,6 +152,11 @@ pub const EFFECTS: &[EffectInfo] = &[
 
 pub fn find(id: &str) -> Option<&'static EffectInfo> {
     EFFECTS.iter().find(|e| e.id == id)
+}
+
+/// Czy tapeta jest już gotowa (a nie tymczasową zaślepką).
+pub fn is_ready(e: &EffectInfo) -> bool {
+    !(e.make)().is_placeholder()
 }
 
 // ---------------------------------------------------------------------------
@@ -349,6 +358,9 @@ impl Effect for Placeholder {
         put_center(g, g.rows as i32 / 2, self.0, 0x808080, 0x080808);
     }
     fn step(&mut self, _g: &mut Grid, _cx: &mut Ctx) {}
+    fn is_placeholder(&self) -> bool {
+        true
+    }
 }
 
 #[cfg(test)]
