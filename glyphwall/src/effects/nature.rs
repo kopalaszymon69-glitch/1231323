@@ -94,6 +94,106 @@ impl Layer {
     }
 }
 
+// --- kolory od użytkownika (sloty) ---------------------------------------
+
+/// Domyślne wartości slotów kolorów.
+pub(super) fn slot_defaults<const N: usize>(slots: &[ColorSlot]) -> [u32; N] {
+    let mut out = [0u32; N];
+    for (o, s) in out.iter_mut().zip(slots) {
+        *o = s.default;
+    }
+    out
+}
+
+/// Kopiuje kolory użytkownika (brakujące zostają bez zmian).
+pub(super) fn set_slots(dst: &mut [u32], src: &[u32]) {
+    for (d, s) in dst.iter_mut().zip(src) {
+        *d = *s & 0xFFFFFF;
+    }
+}
+
+/// Interpolacja między kolorami (skrót od `color::lerp`).
+#[inline]
+pub(super) fn mix(a: u32, b: u32, k: f32) -> u32 {
+    color::lerp(a, b, k)
+}
+
+/// Szybka interpolacja całkowitoliczbowa (k = 0..256) – do pętli po wielu komórkach.
+#[inline]
+pub(super) fn mix_fast(a: u32, b: u32, k: u32) -> u32 {
+    let k = k.min(256);
+    let ch = |s: u32| {
+        let (x, y) = ((a >> s) & 255, (b >> s) & 255);
+        ((x * (256 - k) + y * k) >> 8) << s
+    };
+    ch(16) | ch(8) | ch(0)
+}
+
+/// Kolor `c` dobrany do domyślnej wartości slotu `def`, przesunięty o zmianę
+/// slotu na `cur` – gradient tła zachowuje kształt, a zmienia odcień.
+pub(super) fn shift(c: u32, def: u32, cur: u32) -> u32 {
+    let ch = |s: u32| ((((c >> s) & 255) as i32 + ((cur >> s) & 255) as i32 - ((def >> s) & 255) as i32).clamp(0, 255)) as u8;
+    color::rgb(ch(16), ch(8), ch(0))
+}
+
+/// Przystanki gradientu przesunięte jak w `shift`.
+pub(super) fn shifted<const N: usize>(mut stops: [(f32, u32); N], def: u32, cur: u32) -> [(f32, u32); N] {
+    for s in &mut stops {
+        s.1 = shift(s.1, def, cur);
+    }
+    stops
+}
+
+/// Obrót barwy o `deg` stopni (rozpinanie palety z jednego koloru).
+pub(super) fn hue_rot(c: u32, deg: f32) -> u32 {
+    let (r, g, b) = color::to_f(c);
+    let (mx, mn) = (r.max(g).max(b), r.min(g).min(b));
+    let d = mx - mn;
+    let h = if d <= 1e-6 {
+        0.0
+    } else if mx == r {
+        60.0 * ((g - b) / d).rem_euclid(6.0)
+    } else if mx == g {
+        60.0 * ((b - r) / d + 2.0)
+    } else {
+        60.0 * ((r - g) / d + 4.0)
+    };
+    let s = if mx <= 1e-6 { 0.0 } else { d / mx };
+    color::hsv(h + deg, s, mx)
+}
+
+/// Szarość o jasności koloru `c`.
+pub(super) fn grey(c: u32) -> u32 {
+    let l = color::luminance(c);
+    color::rgbf(l, l, l)
+}
+
+// --- pozostałe ------------------------------------------------------------
+
+/// Rozkłada odświeżanie wolno zmiennych pól na klatki: `hz` pełnych przejść
+/// po wierszach na sekundę – koszt na sekundę nie zależy od liczby FPS.
+#[derive(Clone, Copy, Default)]
+pub(super) struct RowCursor {
+    next: i32,
+    acc: f32,
+}
+
+impl RowCursor {
+    /// Zwraca (pierwszy wiersz, liczba wierszy) do odświeżenia w tej klatce;
+    /// wiersze liczyć modulo `rows`.
+    pub fn advance(&mut self, dt: f32, hz: f32, rows: i32) -> (i32, i32) {
+        if rows <= 0 {
+            return (0, 0);
+        }
+        self.acc += dt * hz * rows as f32;
+        let n = (self.acc.floor() as i32).min(rows);
+        self.acc = (self.acc - n as f32).min(rows as f32);
+        let start = self.next.rem_euclid(rows);
+        self.next = (start + n) % rows;
+        (start, n)
+    }
+}
+
 #[inline]
 pub(super) fn smoothstep(a: f32, b: f32, v: f32) -> f32 {
     let t = ((v - a) / (b - a)).clamp(0.0, 1.0);
@@ -145,17 +245,17 @@ pub(super) fn noise_tex(w: usize, h: usize, cells_x: usize, cells_y: usize, octa
     out
 }
 
-/// Próbka tekstury z interpolacją dwuliniową i zawijaniem.
+/// Próbka tekstury `w`×`h` (potęgi dwójki) z interpolacją dwuliniową i zawijaniem.
 #[inline]
 pub(super) fn tex_sample(tex: &[f32], w: usize, h: usize, x: f32, y: f32) -> f32 {
     let (fx, fy) = (x.floor(), y.floor());
     let (tx, ty) = (x - fx, y - fy);
-    let x0 = (fx as i64).rem_euclid(w as i64) as usize;
-    let y0 = (fy as i64).rem_euclid(h as i64) as usize;
-    let x1 = if x0 + 1 == w { 0 } else { x0 + 1 };
-    let y1 = if y0 + 1 == h { 0 } else { y0 + 1 };
-    let a = tex[y0 * w + x0] + (tex[y0 * w + x1] - tex[y0 * w + x0]) * tx;
-    let b = tex[y1 * w + x0] + (tex[y1 * w + x1] - tex[y1 * w + x0]) * tx;
+    let x0 = (fx as i32 as usize) & (w - 1);
+    let y0 = (fy as i32 as usize) & (h - 1);
+    let x1 = (x0 + 1) & (w - 1);
+    let (r0, r1) = (y0 * w, ((y0 + 1) & (h - 1)) * w);
+    let a = tex[r0 + x0] + (tex[r0 + x1] - tex[r0 + x0]) * tx;
+    let b = tex[r1 + x0] + (tex[r1 + x1] - tex[r1 + x0]) * tx;
     a + (b - a) * ty
 }
 
@@ -170,8 +270,9 @@ pub(super) struct Star {
     lv: u8,
 }
 
-/// Rozsiewa `n` gwiazd w wierszach 0..ymax (tylko na pustych komórkach).
-pub(super) fn make_stars(g: &Grid, rng: &mut Rng, n: usize, ymax: i32, dim: f32, out: &mut Vec<Star>) {
+/// Rozsiewa `n` gwiazd w wierszach 0..ymax (tylko na pustych komórkach);
+/// `c` – kolor najjaśniejszych gwiazd.
+pub(super) fn make_stars(g: &Grid, rng: &mut Rng, n: usize, ymax: i32, c: u32, out: &mut Vec<Star>) {
     out.clear();
     let (cols, ymax) = (g.cols as i32, ymax.min(g.rows as i32));
     if ymax <= 0 || cols <= 0 {
@@ -185,16 +286,16 @@ pub(super) fn make_stars(g: &Grid, rng: &mut Rng, n: usize, ymax: i32, dim: f32,
             continue;
         }
         let r = rng.f32();
-        let (ch, c) = if r < 0.05 {
-            ('*', 0x8c94aa)
+        let (ch, k) = if r < 0.05 {
+            ('*', 1.0)
         } else if r < 0.12 {
-            ('+', 0x727a90)
+            ('+', 0.83)
         } else if r < 0.55 {
-            ('·', 0x6a7288)
+            ('·', 0.77)
         } else {
-            ('.', 0x5a6278)
+            ('.', 0.66)
         };
-        out.push(Star { i, ch, c: color::scale(c, dim), w: rng.range(0.3, 1.2), ph: rng.range(0.0, 6.3), lv: 255 });
+        out.push(Star { i, ch, c: color::scale(c, k), w: rng.range(0.3, 1.2), ph: rng.range(0.0, 6.3), lv: 255 });
     }
 }
 
@@ -225,15 +326,51 @@ pub fn storm() -> Box<dyn Effect> {
 
 /// Szerokość (zawijanej) tekstury chmur.
 const CLOUD_W: usize = 512;
+/// Liczba poziomów gęstości chmur.
+const CL_LV: usize = 8;
 /// Liczba poziomów jasności błysku (0 = brak błysku).
 const FLASH_LV: u32 = 2;
 /// Czas widoczności pioruna (s).
 const BOLT_T: f32 = 0.22;
 /// Prędkość spadania kropli w warstwach [daleka, środkowa, bliska] (wiersze/s).
 const RAIN_SPEED: [f32; 3] = [12.0, 19.0, 29.0];
-/// Kolory kropli: [warstwa][głowa, ogon].
-const RAIN_NIGHT: [[u32; 2]; 3] = [[0x1d2739, 0x161d2b], [0x33435f, 0x252f45], [0x5b7398, 0x3c4d6a]];
-const RAIN_STORM: [[u32; 2]; 3] = [[0x232a37, 0x1b212b], [0x3c4558, 0x2c3341], [0x6a7790, 0x485266]];
+/// Jasność kropli w warstwach względem tła: [warstwa][głowa, ogon].
+const RAIN_K: [[f32; 2]; 3] = [[0.28, 0.18], [0.53, 0.35], [1.0, 0.64]];
+
+const NIGHT_SLOTS: &[ColorSlot] = &[
+    ColorSlot { id: "bg", name: "Tło", default: 0x091020 },
+    ColorSlot { id: "rain", name: "Krople", default: 0x6683ad },
+    ColorSlot { id: "splash", name: "Rozbryzgi", default: 0x6a86ae },
+    ColorSlot { id: "ground", name: "Ziemia", default: 0x0f1828 },
+    ColorSlot { id: "city", name: "Budynki", default: 0x070b14 },
+    ColorSlot { id: "windows", name: "Okna", default: 0x2a2620 },
+];
+const STORM_SLOTS: &[ColorSlot] = &[
+    ColorSlot { id: "bg", name: "Tło", default: 0x0a0d13 },
+    ColorSlot { id: "rain", name: "Krople", default: 0x7280a0 },
+    ColorSlot { id: "clouds", name: "Chmury", default: 0x30374a },
+    ColorSlot { id: "bolt", name: "Błyskawica", default: 0xe8eeff },
+    ColorSlot { id: "flash", name: "Rozbłysk nieba", default: 0x384462 },
+];
+
+/// Kolory deszczu/burzy wyliczone ze slotów (w `init`).
+#[derive(Clone, Copy, Default)]
+struct RainCols {
+    sky: [(f32, u32); 3],
+    ground: [(f32, u32); 2],
+    flash: u32,
+    drops: [[u32; 2]; 3],
+    splash: [u32; 3],
+    puddle: u32,
+    puddle_lit: u32,
+    city: u32,
+    /// Okna: [ciepłe, chłodne].
+    win: [u32; 2],
+    /// Chmury: wnętrze i prześwit, normalnie i w błysku.
+    cloud: [u32; 4],
+    /// Piorun: [główny start, główny koniec, gałąź start, gałąź koniec].
+    bolt: [u32; 4],
+}
 
 #[derive(Clone, Copy, Default)]
 struct Drop {
@@ -272,16 +409,22 @@ struct Rain {
     /// Pierwszy wiersz "ziemi" (tu lądują krople).
     ground: i32,
     slanted: bool,
+    /// Nocny deszcz: górny wiersz dalekich budynków w każdej kolumnie.
+    skyline: Vec<i32>,
     // --- tylko burza ---
     cloud_rows: i32,
     cloud: Vec<f32>,
-    /// Komórki chmur: [poziom błysku][gęstość 1..3].
-    cloud_cells: [[Cell; 4]; FLASH_LV as usize + 1],
+    /// Gotowe komórki chmur: [błysk][wiersz][gęstość].
+    cloud_cells: Vec<Cell>,
     flash: f32,
     flash_q: u32,
     next_event: f32,
     bolt: Vec<BoltCell>,
     bolt_t: f32,
+    cloud_cur: RowCursor,
+    /// Kolory slotów i wyliczona z nich paleta.
+    pal: [u32; 6],
+    cc: RainCols,
 }
 
 /// Losuje nowe położenie kropli (nad ekranem albo – na starcie – gdziekolwiek).
@@ -317,44 +460,74 @@ impl Rain {
             rows: 0,
             ground: 0,
             slanted: true,
+            skyline: Vec::new(),
             cloud_rows: 0,
             cloud: Vec::new(),
-            cloud_cells: [[Cell::new(' ', 0, 0); 4]; FLASH_LV as usize + 1],
+            cloud_cells: Vec::new(),
             flash: 0.0,
             flash_q: 0,
             next_event: 0.0,
             bolt: Vec::new(),
             bolt_t: 99.0,
+            cloud_cur: RowCursor::default(),
+            pal: slot_defaults(if storm { STORM_SLOTS } else { NIGHT_SLOTS }),
+            cc: RainCols::default(),
         }
     }
 
+    /// Wylicza wszystkie kolory ze slotów.
+    fn compute_colors(&mut self) {
+        let p = self.pal;
+        let (bg, rain) = (p[0], p[1]);
+        let mut c = RainCols::default();
+        for (z, k) in RAIN_K.iter().enumerate() {
+            c.drops[z] = [mix(bg, rain, k[0]), mix(bg, rain, k[1])];
+        }
+        if self.storm {
+            let (clouds, bolt, flash) = (p[2], p[3], p[4]);
+            c.sky = shifted([(0.0, 0x0d1017), (0.5, 0x0a0d13), (1.0, 0x0c1017)], 0x0a0d13, bg);
+            c.ground = shifted([(0.0, 0x0c1016), (1.0, 0x0e1219)], 0x0a0d13, bg);
+            c.flash = flash;
+            c.splash = [mix(bg, rain, 0.9), mix(bg, rain, 0.63), mix(bg, rain, 0.38)];
+            c.puddle = mix(c.ground[1].1, rain, 0.16);
+            c.cloud = [mix(bg, clouds, 0.4), clouds, mix(flash, bolt, 0.1), mix(flash, bolt, 0.4)];
+            c.bolt = [bolt, mix(flash, bolt, 0.55), mix(flash, bolt, 0.6), mix(flash, bolt, 0.12)];
+            c.puddle_lit = mix(flash, bolt, 0.15);
+        } else {
+            let (splash, ground, city, win) = (p[2], p[3], p[4], p[5]);
+            c.sky = shifted([(0.0, 0x05080f), (0.7, 0x091020), (1.0, 0x0b1323)], 0x091020, bg);
+            c.ground = shifted([(0.0, 0x0c1321), (1.0, 0x0f1828)], 0x0f1828, ground);
+            c.flash = bg;
+            c.splash = [splash, mix(bg, splash, 0.7), mix(bg, splash, 0.44)];
+            c.puddle = mix(ground, rain, 0.25);
+            c.puddle_lit = c.puddle;
+            c.city = city;
+            c.win = [win, mix(city, rain, 0.18)];
+        }
+        self.cc = c;
+    }
+
     /// Nachylenie kropli (kolumny na wiersz); ujemne = wiatr w lewo.
+    /// Przy ~0,7 znak '/' pasuje do kierunku ruchu, przy ~0 – '|'.
     fn slope(&self, t: f32) -> f32 {
         if self.storm {
-            -(0.52 + 0.16 * (t * 0.09).sin() + 0.3 * (noise2(t * 0.4, 1.7, 3) - 0.5))
+            -(0.72 + 0.12 * (t * 0.09).sin() + 0.25 * (noise2(t * 0.4, 1.7, 3) - 0.5))
         } else {
-            -(0.06 + 0.3 * (0.5 + 0.5 * (t * 0.045 + 2.2).sin()) + 0.14 * (noise2(t * 0.25, 4.2, 5) - 0.5))
+            let w = 0.5 + 0.5 * (t * 0.045 + 2.2).sin() + 0.3 * (noise2(t * 0.2, 4.2, 5) - 0.5);
+            -(0.05 + 0.65 * smoothstep(0.3, 0.7, w))
         }
     }
 
     /// Kolor tła w wierszu `y` przy poziomie błysku `q`.
     fn bg_color(&self, y: i32, q: u32) -> u32 {
         let fy = y as f32 / (self.rows - 1).max(1) as f32;
-        let base = if self.storm {
-            if y >= self.ground {
-                0x0b0e14
-            } else {
-                gradient(&[(0.0, 0x07090e), (0.5, 0x0b0e15), (1.0, 0x0d1118)], fy)
-            }
-        } else if y >= self.ground {
-            gradient(&[(0.0, 0x0b111d), (1.0, 0x0d1422)], (y - self.ground) as f32 / (self.rows - self.ground).max(1) as f32)
-        } else {
-            gradient(&[(0.0, 0x05080f), (0.7, 0x091020), (1.0, 0x0c1424)], fy)
-        };
-        if q == 0 || y >= self.ground {
+        let gy = (y - self.ground) as f32 / (self.rows - self.ground).max(1) as f32;
+        let base = if y >= self.ground { gradient(&self.cc.ground, gy) } else { gradient(&self.cc.sky, fy) };
+        if q == 0 {
             base
         } else {
-            color::lerp(base, 0x384462, q as f32 / FLASH_LV as f32 * 0.6 * (1.0 - fy * 0.6))
+            let k = q as f32 / FLASH_LV as f32 * if y >= self.ground { 0.25 } else { 0.55 * (1.0 - fy * 0.5) };
+            mix(base, self.cc.flash, k)
         }
     }
 
@@ -371,43 +544,80 @@ impl Rain {
         lx >= a && lx < a + len
     }
 
-    /// Rysuje całe tło (niebo + ziemia) przy poziomie błysku `q`.
+    /// Rysuje całe tło (niebo, budynki, ziemia) przy poziomie błysku `q`.
     fn paint_bg(&mut self, g: &mut Grid, q: u32) {
-        let puddle = if self.storm { 0x171c26 } else { 0x172034 };
+        let puddle = mix(self.cc.puddle, self.cc.puddle_lit, q as f32 / FLASH_LV as f32 * 0.4);
         for y in 0..self.rows {
             let c = self.bg_color(y, q);
             for x in 0..self.cols {
-                let cell = if y >= self.ground && Self::puddle(x, y) { Cell::new('_', puddle, c) } else { Cell::new(' ', c, c) };
+                let top = self.skyline.get(x as usize).copied().unwrap_or(i32::MAX);
+                let cell = if y >= self.ground && Self::puddle(x, y) {
+                    Cell::new('_', puddle, c)
+                } else if y >= top && y < self.ground {
+                    // daleki budynek z kilkoma przygaszonymi oknami
+                    let h = hash2(x, y * 3 + 1);
+                    let win = x % 2 == 1 && (y - top) % 2 == 1 && h % 7 == 0;
+                    let wc = if h % 5 == 0 { self.cc.win[0] } else { self.cc.win[1] };
+                    let bc = if win { wc } else { self.cc.city };
+                    Cell::new(' ', bc, bc)
+                } else {
+                    Cell::new(' ', c, c)
+                };
                 self.layer.bg[(y * self.cols + x) as usize] = cell;
             }
         }
         self.layer.repaint(g);
     }
 
-    /// Przesuwa chmury (próbkowanie tekstury z interpolacją = płynne zmiany).
-    fn update_clouds(&mut self, g: &mut Grid, t: f32) {
+    /// Przesuwa chmury (próbkowanie tekstury z interpolacją = płynne zmiany);
+    /// odświeża `n` wierszy od `start` (modulo liczba wierszy chmur).
+    fn update_clouds(&mut self, g: &mut Grid, t: f32, start: i32, n: i32) {
         let off = t * 0.7;
+        let cr = self.cloud_rows as usize;
         let q = self.flash_q as usize;
-        for y in 0..self.cloud_rows {
-            let row = &self.cloud[y as usize * CLOUD_W..(y as usize + 1) * CLOUD_W];
-            let sky = self.bg_color(y, self.flash_q);
+        for k in 0..n.min(self.cloud_rows) {
+            let y = ((start + k) % self.cloud_rows.max(1)) as usize;
+            let row = &self.cloud[y * CLOUD_W..(y + 1) * CLOUD_W];
+            let cells = &self.cloud_cells[(q * cr + y) * CL_LV..(q * cr + y + 1) * CL_LV];
             for x in 0..self.cols {
                 let u = x as f32 * 0.9 + off;
                 let fu = u.floor();
                 let i0 = (fu as i64).rem_euclid(CLOUD_W as i64) as usize;
                 let i1 = if i0 + 1 == CLOUD_W { 0 } else { i0 + 1 };
                 let d = row[i0] + (row[i1] - row[i0]) * (u - fu);
-                let lvl = if d < 0.44 {
-                    0
-                } else if d < 0.56 {
-                    1
-                } else if d < 0.68 {
-                    2
-                } else {
-                    3
-                };
-                let cell = if lvl == 0 { Cell::new(' ', sky, sky) } else { self.cloud_cells[q][lvl] };
-                self.layer.set_bg(g, (y * self.cols + x) as usize, cell);
+                let l = ((d - 0.3) * (CL_LV as f32 / 0.55)).clamp(0.0, (CL_LV - 1) as f32) as usize;
+                self.layer.set_bg(g, y * self.cols as usize + x as usize, cells[l]);
+            }
+        }
+    }
+
+    /// Przygotowuje komórki chmur dla każdego wiersza, gęstości i błysku.
+    fn build_cloud_cells(&mut self) {
+        self.cloud_cells.clear();
+        let cr = self.cloud_rows;
+        let cl = self.cc.cloud;
+        for q in 0..=FLASH_LV {
+            let k = q as f32 / FLASH_LV as f32 * 0.6;
+            let (body, hi) = (mix(cl[0], cl[2], k), mix(cl[1], cl[3], k));
+            for y in 0..cr {
+                let sky = self.bg_color(y, q);
+                for l in 0..CL_LV {
+                    let v = l as f32 / (CL_LV - 1) as f32;
+                    let cell = if l == 0 {
+                        Cell::new(' ', sky, sky)
+                    } else {
+                        let bg = color::lerp(sky, body, v);
+                        let fg = color::lerp(bg, hi, 0.35 + 0.4 * v);
+                        let ch = match l {
+                            1 => ' ',
+                            2 | 3 => '░',
+                            4 | 5 => '▒',
+                            _ => '▓',
+                        };
+                        Cell::new(ch, fg, bg)
+                    };
+                    self.cloud_cells.push(cell);
+                }
             }
         }
     }
@@ -470,44 +680,66 @@ impl Rain {
 }
 
 impl Effect for Rain {
+    fn colors(&self) -> &'static [ColorSlot] {
+        if self.storm {
+            STORM_SLOTS
+        } else {
+            NIGHT_SLOTS
+        }
+    }
+
+    fn set_colors(&mut self, colors: &[u32]) {
+        set_slots(&mut self.pal, colors);
+    }
+
     fn init(&mut self, g: &mut Grid, cx: &mut Ctx) {
         let (cols, rows) = (g.cols as i32, g.rows as i32);
         self.cols = cols;
         self.rows = rows;
+        self.compute_colors();
         self.ground = rows - ((rows as f32 * 0.12).round() as i32).max(1);
+        // nocny deszcz: sylwetki dalekich budynków nad ziemią
+        self.skyline.clear();
+        if !self.storm {
+            while (self.skyline.len() as i32) < cols {
+                let w = 3 + cx.rng.below(9);
+                let r = cx.rng.f32();
+                let h = (rows as f32 * (0.04 + 0.26 * r * r)).round() as i32;
+                let top = if cx.rng.chance(0.15) { i32::MAX } else { self.ground - h.max(1) };
+                for _ in 0..w {
+                    self.skyline.push(top);
+                }
+                for _ in 0..cx.rng.below(3) {
+                    self.skyline.push(i32::MAX);
+                }
+            }
+        }
         self.layer.capture(g);
         self.flash = 0.0;
         self.flash_q = 0;
         self.paint_bg(g, 0);
         self.slanted = true;
 
-        // chmury burzowe: zawijana tekstura szumu
+        // chmury burzowe: zawijana tekstura szumu, gęstsza u góry
         self.cloud.clear();
         self.cloud_rows = 0;
         if self.storm {
-            self.cloud_rows = ((rows as f32 * 0.22).round() as i32).min(self.ground - 1).max(0);
+            self.cloud_rows = ((rows as f32 * 0.3).round() as i32).min(self.ground - 1).max(0);
             let cr = self.cloud_rows.max(1) as f32;
             let seed = (cx.rng.next_u32() & 0xFFFF) as i32;
+            let ys = 0.075 * 20.0 / cr.max(5.0);
             for y in 0..self.cloud_rows {
                 let yf = (y as f32 + 0.5) / cr;
                 for u in 0..CLOUD_W {
                     let k = u as f32 / CLOUD_W as f32;
-                    let (fx, fy) = (u as f32 * 0.035, y as f32 * 0.09 * 22.0 / cr.max(4.0));
-                    let n = fbm(fx, fy, 4, seed) * (1.0 - k) + fbm(fx - CLOUD_W as f32 * 0.035, fy, 4, seed) * k;
-                    let d = (n - 0.5) * 1.6 + 0.5 + 0.34 * (1.0 - yf) - 0.12 - 0.3 * yf * yf;
+                    let (fx, fy) = (u as f32 * 0.03, y as f32 * ys * 2.0);
+                    let n = fbm(fx, fy, 4, seed) * (1.0 - k) + fbm(fx - CLOUD_W as f32 * 0.03, fy, 4, seed) * k;
+                    let d = (n - 0.5) * 2.2 + 0.62 - 0.65 * yf * yf;
                     self.cloud.push(d);
                 }
             }
-            let fgs = [0, 0x1d222c, 0x272d39, 0x313847];
-            let bgs = [0, 0x0d1016, 0x10131a, 0x13171f];
-            let chs = [' ', '░', '▒', '▓'];
-            for q in 0..=FLASH_LV as usize {
-                let k = q as f32 / FLASH_LV as f32 * 0.55;
-                for l in 1..4 {
-                    self.cloud_cells[q][l] = Cell::new(chs[l], color::lerp(fgs[l], 0x6a7896, k), color::lerp(bgs[l], 0x2e3850, k));
-                }
-            }
-            self.update_clouds(g, cx.t);
+            self.build_cloud_cells();
+            self.update_clouds(g, cx.t, 0, self.cloud_rows);
             self.next_event = cx.t + 3.85;
         }
         self.bolt.clear();
@@ -515,7 +747,7 @@ impl Effect for Rain {
         self.bolt_t = 99.0;
 
         // krople: daleka warstwa najliczniejsza
-        let n = ((cols * rows) as usize / if self.storm { 42 } else { 75 }).max(4);
+        let n = ((cols * rows) as usize / if self.storm { 40 } else { 62 }).max(4);
         self.drops.clear();
         let slope = self.slope(cx.t);
         for i in 0..n {
@@ -542,21 +774,28 @@ impl Effect for Rain {
             self.events(cx);
         }
         let q = ((self.flash * FLASH_LV as f32).ceil() as u32).min(FLASH_LV);
-        if q != self.flash_q {
+        let full = q != self.flash_q;
+        if full {
             self.flash_q = q;
             self.paint_bg(g, q);
         } else {
             self.layer.restore(g);
         }
         if self.storm {
-            self.update_clouds(g, t);
+            // chmury płyną wolno: ~10 przejść/s wystarczy (całość po błysku)
+            let (start, n) = self.cloud_cur.advance(dt, 10.0, self.cloud_rows);
+            if full {
+                self.update_clouds(g, t, 0, self.cloud_rows);
+            } else {
+                self.update_clouds(g, t, start, n);
+            }
         }
 
         // kierunek wiatru (z histerezą, żeby znak nie migał)
         let slope = self.slope(t);
-        if self.slanted && slope.abs() < 0.16 {
+        if self.slanted && slope.abs() < 0.3 {
             self.slanted = false;
-        } else if !self.slanted && slope.abs() > 0.24 {
+        } else if !self.slanted && slope.abs() > 0.4 {
             self.slanted = true;
         }
         let ch = if !self.slanted {
@@ -566,7 +805,7 @@ impl Effect for Rain {
         } else {
             '\\'
         };
-        let colors = if self.storm { &RAIN_STORM } else { &RAIN_NIGHT };
+        let (colors, sc, bc) = (self.cc.drops, self.cc.splash, self.cc.bolt);
         let speed = if self.storm { 1.3 } else { 1.0 };
         let (cols, rows, ground) = (self.cols, self.rows, self.ground);
         let (storm, bolt_t) = (self.storm, self.bolt_t);
@@ -601,7 +840,6 @@ impl Effect for Rain {
         }
 
         // rozbryzgi: 'o' → '.' + '°' po bokach → rozchodzące się kropki
-        let sc = if storm { [0x6a7890, 0x4c5668, 0x323a48] } else { [0x6a84aa, 0x4b6082, 0x33425c] };
         for s in splashes.iter_mut().filter(|s| s.on) {
             s.age += dt;
             let dur = if s.big { 0.5 } else { 0.3 };
@@ -627,8 +865,8 @@ impl Effect for Rain {
         // piorun
         if storm && bolt_t < BOLT_T {
             let k = bolt_t / BOLT_T;
-            let main = color::lerp(0xe8eeff, 0x8ea2cc, k);
-            let side = color::lerp(0x9cb0d8, 0x4e5e80, k);
+            let main = mix(bc[0], bc[1], k);
+            let side = mix(bc[2], bc[3], k);
             for b in bolt.iter() {
                 layer.put(g, b.x, b.y, b.ch, if b.main { main } else { side });
             }
@@ -641,8 +879,32 @@ impl Effect for Rain {
 // ===========================================================================
 
 pub fn blizzard() -> Box<dyn Effect> {
-    Box::new(Blizzard { layer: Layer::new(), flakes: Vec::new() })
+    Box::new(Blizzard {
+        layer: Layer::new(),
+        flakes: Vec::new(),
+        haze: Vec::new(),
+        sky: Vec::new(),
+        lv: Vec::new(),
+        off: 0.0,
+        cursor: 0,
+        acc: 0.0,
+        pal: slot_defaults(BLIZ_SLOTS),
+        col: [0; 3],
+        trail: [0; 3],
+    })
 }
+
+const BLIZ_SLOTS: &[ColorSlot] = &[
+    ColorSlot { id: "bg", name: "Tło", default: 0x181d25 },
+    ColorSlot { id: "flakes", name: "Płatki", default: 0xbcc6d4 },
+    ColorSlot { id: "drifts", name: "Zaspy", default: 0x4e596c },
+    ColorSlot { id: "haze", name: "Zamieć", default: 0x3a4250 },
+];
+
+const HAZE_W: usize = 128;
+const HAZE_H: usize = 64;
+/// Odświeżanie mgiełki (pełne przejścia na sekundę).
+const HAZE_HZ: f32 = 6.0;
 
 #[derive(Clone, Copy)]
 struct Flake {
@@ -654,52 +916,124 @@ struct Flake {
     sp: f32,
 }
 
-const BLIZ_COL: [u32; 3] = [0x394352, 0x6a788d, 0xa6b2c4];
+/// Jasność płatków (i smug) w warstwach względem tła.
+const BLIZ_K: [f32; 3] = [0.33, 0.65, 1.0];
+const BLIZ_TRAIL_K: [f32; 3] = [0.14, 0.3, 0.52];
 const BLIZ_FALL: [f32; 3] = [2.4, 4.2, 6.6];
 const BLIZ_WIND: [f32; 3] = [0.45, 0.72, 1.0];
 
 struct Blizzard {
     layer: Layer,
     flakes: Vec<Flake>,
+    /// Tekstura mgiełki unoszonego śniegu.
+    haze: Vec<f32>,
+    /// Kolor nieba w komórce (u32::MAX = zaspa, bez mgiełki).
+    sky: Vec<u32>,
+    lv: Vec<u8>,
+    /// Przesunięcie mgiełki z wiatrem.
+    off: f32,
+    cursor: i32,
+    acc: f32,
+    pal: [u32; 4],
+    /// Kolory płatków i smug w warstwach.
+    col: [u32; 3],
+    trail: [u32; 3],
+}
+
+impl Blizzard {
+    /// Odświeża mgiełkę w wierszu y (zmienia tylko komórki, którym zmienił się poziom).
+    fn haze_row(&mut self, g: &mut Grid, y: i32, t: f32) {
+        let (cols, rows) = (self.layer.cols, self.layer.rows);
+        let yf = y as f32 / rows.max(1) as f32;
+        let k = 0.3 + 0.7 * yf;
+        for x in 0..cols {
+            let i = (y * cols + x) as usize;
+            if self.sky[i] == u32::MAX {
+                continue;
+            }
+            // smugi rozciągnięte w poziomie (wiatr)
+            let v = tex_sample(&self.haze, HAZE_W, HAZE_H, (x as f32 - self.off) * 0.11, y as f32 * 0.55 + t * 0.15);
+            let l = (smoothstep(0.45, 0.7, v) * k * 3.0).round() as u8;
+            if self.lv[i] != l {
+                self.lv[i] = l;
+                let c = mix(self.sky[i], self.pal[3], l as f32 / 3.0 * 0.4);
+                self.layer.set_bg(g, i, Cell::new(' ', c, c));
+            }
+        }
+    }
 }
 
 fn bliz_char(z: u8, rng: &mut Rng) -> char {
     match z {
         0 => rng.pick(&['·', '·', '.']),
-        1 => rng.pick(&['+', '*', '·', '•']),
-        _ => rng.pick(&['*', '*', '•', '+']),
+        1 => rng.pick(&['*', '·', '•', '+']),
+        _ => rng.pick(&['*', '*', '•']),
+    }
+}
+
+/// Znak częściowo wypełnionej komórki (1..7 ósmych od dołu).
+fn part_block(eighths: i32) -> char {
+    match eighths {
+        1 => '▁',
+        2 => '▂',
+        3 => '▃',
+        _ => '▄',
     }
 }
 
 impl Effect for Blizzard {
+    fn colors(&self) -> &'static [ColorSlot] {
+        BLIZ_SLOTS
+    }
+
+    fn set_colors(&mut self, colors: &[u32]) {
+        set_slots(&mut self.pal, colors);
+    }
+
     fn init(&mut self, g: &mut Grid, cx: &mut Ctx) {
         let (cols, rows) = (g.cols as i32, g.rows as i32);
-        paint_vgrad(g, &[(0.0, 0x0a0e15), (0.6, 0x10141c), (1.0, 0x171c25)]);
-        // zaspy na dole
+        let [bg, flakes, drifts, _] = self.pal;
+        for z in 0..3 {
+            self.col[z] = mix(bg, flakes, BLIZ_K[z]);
+            self.trail[z] = mix(bg, flakes, BLIZ_TRAIL_K[z]);
+        }
+        // szare, "zasypane" niebo – jaśniej przy ziemi, gdzie wiatr unosi śnieg
+        paint_vgrad(g, &shifted([(0.0, 0x10141b), (0.6, 0x181d25), (1.0, 0x222831)], 0x181d25, bg));
+        self.sky.clear();
+        self.sky.extend(g.cells.iter().map(|c| c.bg));
+        // zaspy na dole (pełne komórki + ułamkowe bloki na wierzchu)
         let seed = (cx.rng.next_u32() & 0xFFFF) as i32;
-        let (top, deep) = (0x5a667a, 0x343d4d);
+        let (top, deep) = (drifts, mix(bg, drifts, 0.4));
         for x in 0..cols {
-            let n = fbm(x as f32 * 0.035, 0.5, 3, seed);
-            let h = (rows as f32 * (0.025 + 0.07 * smoothstep(0.3, 0.7, n))).max(0.6);
-            let full = h.floor() as i32;
-            for k in 0..full {
+            let n = smoothstep(0.25, 0.75, fbm(x as f32 * 0.04, 0.5, 3, seed));
+            let h = rows as f32 * (0.025 + 0.06 * n) + 0.4;
+            let l = (h * 8.0).round() as i32;
+            let (full, part) = (l / 8, l % 8);
+            for k in 0..full.min(rows) {
                 let c = color::lerp(top, deep, (full - 1 - k) as f32 / 4.0);
                 g.set(x, rows - 1 - k, Cell::new(' ', c, c));
+                self.sky[((rows - 1 - k) * cols + x) as usize] = u32::MAX;
             }
-            let part = h - full as f32;
-            if part > 0.3 {
-                let bg = g.get(x as usize, (rows - 1 - full).max(0) as usize).bg;
-                g.set(x, rows - 1 - full, Cell::new(if part > 0.65 { '▄' } else { '▂' }, top, bg));
+            if part > 0 && full < rows {
+                let bg = g.get(x as usize, (rows - 1 - full) as usize).bg;
+                g.set(x, rows - 1 - full, Cell::new(part_block(part), top, bg));
+                self.sky[((rows - 1 - full) * cols + x) as usize] = u32::MAX;
             }
         }
         self.layer.capture(g);
-        let n = ((cols * rows) as usize / 48).max(6);
+        self.lv.clear();
+        self.lv.resize(g.cells.len(), 0);
+        self.haze = noise_tex(HAZE_W, HAZE_H, 8, 4, 4, &mut cx.rng);
+        self.off = 0.0;
+        self.cursor = 0;
+        self.acc = 0.0;
+        let n = ((cols * rows) as usize / 36).max(6);
         self.flakes.clear();
         for i in 0..n {
             let r = i as f32 / n as f32;
-            let z = if r < 0.45 {
+            let z = if r < 0.55 {
                 0
-            } else if r < 0.8 {
+            } else if r < 0.84 {
                 1
             } else {
                 2
@@ -721,7 +1055,18 @@ impl Effect for Blizzard {
         self.layer.restore(g);
         let (cols, rows) = (self.layer.cols as f32, self.layer.rows as f32);
         // porywy: wolna zmiana siły wiatru + szum
-        let gust = (15.0 + 8.0 * (t * 0.11).sin() + 30.0 * (noise2(t * 0.22, 7.1, 11) - 0.5)).clamp(3.0, 38.0);
+        let gust = (19.0 + 8.0 * (t * 0.11).sin() + 30.0 * (noise2(t * 0.22, 7.1, 11) - 0.5)).clamp(8.0, 40.0);
+        // mgiełka śniegu płynie z wiatrem, odświeżana po kilka wierszy na klatkę
+        self.off += gust * 0.12 * dt;
+        let rws = self.layer.rows;
+        self.acc += dt * HAZE_HZ * rws as f32;
+        let n = (self.acc.floor() as i32).min(rws);
+        self.acc -= n as f32;
+        for _ in 0..n {
+            let y = self.cursor % rws.max(1);
+            self.haze_row(g, y, t);
+            self.cursor = (y + 1) % rws.max(1);
+        }
         for f in self.flakes.iter_mut() {
             let z = f.z as usize;
             let local = 0.7 + 0.6 * noise2(f.x * 0.025 - t * 0.6, f.y * 0.07, 13);
@@ -733,7 +1078,31 @@ impl Effect for Blizzard {
                 f.y -= rows + cx.rng.range(0.0, 3.0);
                 f.x = cx.rng.range(0.0, cols);
             }
-            self.layer.put(g, f.x.floor() as i32, f.y.floor() as i32, f.ch, BLIZ_COL[z]);
+            let (x, y) = (f.x.floor() as i32, f.y.floor() as i32);
+            // smuga za płatkiem przy silnym porywie
+            let ax = vx.abs();
+            let trail = if z == 2 && ax > 11.0 {
+                1 + (ax > 26.0) as i32
+            } else if z == 1 && ax > 22.0 {
+                1
+            } else {
+                0
+            };
+            if trail > 0 {
+                let (sx, k) = (vx.signum() as i32, vy / ax.max(0.1));
+                let ch = if k * ASPECT < 0.8 {
+                    '-'
+                } else if vx > 0.0 {
+                    '\\'
+                } else {
+                    '/'
+                };
+                for j in 1..=trail {
+                    let ty = (f.y - k * j as f32).floor() as i32;
+                    self.layer.put(g, x - sx * j, ty, ch, self.trail[z]);
+                }
+            }
+            self.layer.put(g, x, y, f.ch, self.col[z]);
         }
     }
 }
@@ -751,14 +1120,23 @@ pub fn winter_calm() -> Box<dyn Effect> {
         hmax: Vec::new(),
         lvl: Vec::new(),
         stars: Vec::new(),
+        pal: slot_defaults(WC_SLOTS),
+        col: [0; 3],
+        snow: [0; 2],
     })
 }
 
-const WC_COL: [u32; 3] = [0x4c5a70, 0x8494ac, 0xc2cede];
+const WC_SLOTS: &[ColorSlot] = &[
+    ColorSlot { id: "bg", name: "Tło", default: 0x0a1120 },
+    ColorSlot { id: "snow", name: "Śnieg", default: 0x8c9bb2 },
+    ColorSlot { id: "flakes", name: "Płatki", default: 0xc2cede },
+    ColorSlot { id: "trees", name: "Świerki", default: 0x050a12 },
+    ColorSlot { id: "stars", name: "Gwiazdy", default: 0x696f80 },
+];
+/// Jasność płatków w warstwach względem tła.
+const WC_K: [f32; 3] = [0.39, 0.7, 1.0];
 const WC_FALL: [f32; 3] = [1.0, 1.6, 2.4];
 const WC_ADD: [f32; 3] = [0.04, 0.08, 0.14];
-const SNOW_TOP: u32 = 0xa6b5ca;
-const SNOW_DEEP: u32 = 0x5a687f;
 
 struct WinterCalm {
     layer: Layer,
@@ -771,32 +1149,39 @@ struct WinterCalm {
     /// Narysowany poziom śniegu (1/8 wiersza).
     lvl: Vec<i32>,
     stars: Vec<Star>,
+    pal: [u32; 5],
+    /// Płatki w warstwach; śnieg: [wierzch, głębia].
+    col: [u32; 3],
+    snow: [u32; 2],
 }
 
-/// Sylwetka świerka (kolorem tła) z czapami śniegu na piętrach.
-fn spruce(g: &mut Grid, cx: i32, base_y: i32, h: i32, col: u32, snow: u32) {
+/// Sylwetka świerka kolorem tła; brzegi wygładzone półblokami ▐ ▌.
+pub(super) fn spruce(g: &mut Grid, cx: f32, base_y: i32, h: i32, col: u32) {
     let trunk = (h / 9).max(1);
     for y in base_y - trunk + 1..=base_y {
-        g.set(cx, y, Cell::new(' ', col, col));
+        g.set(cx.floor() as i32, y, Cell::new(' ', col, col));
     }
     let crown = h - trunk;
     if crown <= 0 {
         return;
     }
     let tiers = (crown / 4).clamp(2, 6) as f32;
-    let mut prev_w = -1i32;
     for r in 0..crown {
         let y = base_y - trunk - (crown - 1 - r);
         let p = (r as f32 + 0.5) / crown as f32;
         let tf = (p * tiers).fract();
-        let w = (0.3 + p * crown as f32 * 0.42 * (0.5 + 0.5 * tf)).round() as i32;
-        for x in cx - w..=cx + w {
-            // brzegi piętra odsłonięte od góry – leży na nich śnieg
-            let exposed = (x - cx).abs() > prev_w && r > 0;
-            let c = if exposed && (x - cx).abs() > 0 { Cell::new('▀', snow, col) } else { Cell::new(' ', col, col) };
-            g.set(x, y, c);
+        let w = 0.35 + p * crown as f32 * 0.5 * (0.5 + 0.5 * tf);
+        let (l, rr) = (cx - w, cx + w);
+        for x in l.floor() as i32..=rr.floor() as i32 {
+            let cov = (rr.min(x as f32 + 1.0) - l.max(x as f32)).clamp(0.0, 1.0);
+            if cov >= 0.75 {
+                g.set(x, y, Cell::new(' ', col, col));
+            } else if cov >= 0.3 && x >= 0 && y >= 0 && (x as usize) < g.cols && (y as usize) < g.rows {
+                let bg = g.get(x as usize, y as usize).bg;
+                let ch = if (x as f32) < cx { '▐' } else { '▌' };
+                g.set(x, y, Cell::new(ch, col, bg));
+            }
         }
-        prev_w = w;
     }
 }
 
@@ -818,17 +1203,10 @@ impl WinterCalm {
             let i = (y * self.layer.cols + x) as usize;
             let c = if k < full {
                 let depth = (full - 1 - k) as f32;
-                let tex = 0.93 + 0.07 * (hash2(x, y) & 255) as f32 / 255.0;
-                let c = color::scale(color::lerp(SNOW_TOP, SNOW_DEEP, (depth / 5.0).min(1.0)), tex);
+                let c = mix(self.snow[0], self.snow[1], (depth / 6.0).min(1.0));
                 Cell::new(' ', c, c)
             } else if k == full && part > 0 {
-                let ch = match part {
-                    1 => '▁',
-                    2 => '▂',
-                    3 => '▃',
-                    _ => '▄',
-                };
-                Cell::new(ch, SNOW_TOP, self.base[i].bg)
+                Cell::new(part_block(part), self.snow[0], self.base[i].bg)
             } else {
                 self.base[i]
             };
@@ -838,31 +1216,40 @@ impl WinterCalm {
 }
 
 impl Effect for WinterCalm {
+    fn colors(&self) -> &'static [ColorSlot] {
+        WC_SLOTS
+    }
+
+    fn set_colors(&mut self, colors: &[u32]) {
+        set_slots(&mut self.pal, colors);
+    }
+
     fn init(&mut self, g: &mut Grid, cx: &mut Ctx) {
         let (cols, rows) = (g.cols as i32, g.rows as i32);
-        paint_vgrad(g, &[(0.0, 0x04070e), (0.6, 0x0a1120), (1.0, 0x0e1828)]);
+        let [bg, snow, flakes, trees, star_c] = self.pal;
+        for z in 0..3 {
+            self.col[z] = mix(bg, flakes, WC_K[z]);
+        }
+        self.snow = [snow, mix(bg, snow, 0.48)];
+        paint_vgrad(g, &shifted([(0.0, 0x04070e), (0.6, 0x0a1120), (1.0, 0x0f192a)], 0x0a1120, bg));
         let mut stars = std::mem::take(&mut self.stars);
-        make_stars(g, &mut cx.rng, (cols * rows / 150) as usize, rows * 3 / 5, 0.75, &mut stars);
+        make_stars(g, &mut cx.rng, (cols * rows / 150) as usize, rows * 3 / 5, star_c, &mut stars);
         // świerki: dalsze (jaśniejsze, niższe), potem bliższe
-        let nt = (cols / 24).clamp(1, 16);
         for pass in 0..2 {
+            let nt = if pass == 0 { (cols / 10).clamp(1, 40) } else { (cols / 15).clamp(1, 30) };
             for i in 0..nt {
-                if cx.rng.chance(0.35) {
+                if cx.rng.chance(0.3) {
                     continue;
                 }
-                let x = ((i as f32 + cx.rng.range(0.1, 0.9)) * cols as f32 / nt as f32) as i32;
-                let (h, col, snow) = if pass == 0 {
-                    (rows as f32 * cx.rng.range(0.16, 0.3), 0x0a1220, 0x34405a)
-                } else {
-                    (rows as f32 * cx.rng.range(0.25, 0.45), 0x050a12, 0x46536c)
-                };
-                spruce(g, x, rows - 1, h as i32, col, snow);
+                let x = (i as f32 + cx.rng.range(0.1, 0.9)) * cols as f32 / nt as f32;
+                let (h, col) =
+                    if pass == 0 { (rows as f32 * cx.rng.range(0.12, 0.26), mix(trees, bg, 0.75)) } else { (rows as f32 * cx.rng.range(0.22, 0.42), trees) };
+                spruce(g, x.floor() + 0.5, rows - 1, h as i32, col);
             }
         }
         self.base.clear();
         self.base.extend_from_slice(&g.cells);
         self.layer.capture(g);
-        // gwiazdy dopiero na warstwie (mrugają)
         self.stars = stars;
         // zaspy: nierówny limit wysokości z szumu
         let seed = (cx.rng.next_u32() & 0xFFFF) as i32;
@@ -870,16 +1257,16 @@ impl Effect for WinterCalm {
         self.hmax.clear();
         self.lvl.clear();
         for x in 0..cols {
-            let n = smoothstep(0.3, 0.7, fbm(x as f32 * 0.03, 0.5, 3, seed));
-            let m = rows as f32 * (0.06 + 0.12 * n) + 0.5;
+            let n = smoothstep(0.15, 0.85, fbm(x as f32 * 0.05, 0.5, 4, seed));
+            let m = rows as f32 * (0.04 + 0.12 * n) + 0.5;
             self.hmax.push(m);
-            self.h.push(m * 0.45);
+            self.h.push(m * 0.6);
             self.lvl.push(-1);
         }
         for x in 0..cols {
             self.draw_col(g, x);
         }
-        let n = ((cols * rows) as usize / 200).max(5);
+        let n = ((cols * rows) as usize / 160).max(5);
         self.flakes.clear();
         for i in 0..n {
             let r = i as f32 / n as f32;
@@ -939,7 +1326,7 @@ impl Effect for WinterCalm {
                 f.y = -cx.rng.range(0.0, 3.0);
                 f.x = cx.rng.range(0.0, cols as f32);
             } else {
-                self.layer.put(g, f.x.floor() as i32, f.y.floor() as i32, f.ch, WC_COL[z]);
+                self.layer.put(g, f.x.floor() as i32, f.y.floor() as i32, f.ch, self.col[z]);
             }
             self.flakes[fi] = f;
         }
@@ -951,8 +1338,27 @@ impl Effect for WinterCalm {
 // ===========================================================================
 
 pub fn ocean() -> Box<dyn Effect> {
-    Box::new(Ocean { layer: Layer::new(), hz: 0, wave: Vec::new(), rowp: Vec::new(), stars: Vec::new() })
+    Box::new(Ocean {
+        layer: Layer::new(),
+        hz: 0,
+        mx: 0.0,
+        wave: Vec::new(),
+        rowp: Vec::new(),
+        stars: Vec::new(),
+        pal: slot_defaults(OCEAN_SLOTS),
+        glint_bg: 0,
+        cur: RowCursor::default(),
+    })
 }
+
+const OCEAN_SLOTS: &[ColorSlot] = &[
+    ColorSlot { id: "bg", name: "Tło", default: 0x080d1a },
+    ColorSlot { id: "water", name: "Woda", default: 0x0c1426 },
+    ColorSlot { id: "waves", name: "Fale", default: 0x37588a },
+    ColorSlot { id: "foam", name: "Piana", default: 0x8094b2 },
+    ColorSlot { id: "moon", name: "Księżyc", default: 0xd8d4c2 },
+    ColorSlot { id: "stars", name: "Gwiazdy", default: 0xa1aac3 },
+];
 
 /// Parametry wiersza wody.
 #[derive(Clone, Copy)]
@@ -960,11 +1366,10 @@ struct WaterRow {
     w1: f32,
     w2: f32,
     ph: f32,
-    bg: u32,
-    gbg: u32,
-    /// Zakres kolumn z odbiciem księżyca.
-    gx0: i32,
-    gx1: i32,
+    /// Tło wiersza dla kolejnych poziomów fali (grzbiety nieco jaśniejsze).
+    bg: [u32; 4],
+    /// Półszerokość pasa odbicia księżyca (kolumny).
+    hw: f32,
     fg: [u32; 4],
     gfg: [u32; 4],
 }
@@ -973,42 +1378,62 @@ struct Ocean {
     layer: Layer,
     /// Pierwszy wiersz wody (horyzont).
     hz: i32,
+    /// Kolumna środka księżyca (i jego odbicia).
+    mx: f32,
     /// sin/cos fazy przestrzennej dwóch fal dla każdej komórki wody.
     wave: Vec<[f32; 4]>,
     rowp: Vec<WaterRow>,
     stars: Vec<Star>,
+    pal: [u32; 6],
+    /// Tło pasa odbicia księżyca.
+    glint_bg: u32,
+    cur: RowCursor,
 }
+
+/// Odświeżanie fal (pełne przejścia na sekundę).
+const WAVE_HZ: f32 = 15.0;
 
 const WAVE_CH: [char; 4] = [' ', '-', '~', '≈'];
 
 impl Effect for Ocean {
+    fn colors(&self) -> &'static [ColorSlot] {
+        OCEAN_SLOTS
+    }
+
+    fn set_colors(&mut self, colors: &[u32]) {
+        set_slots(&mut self.pal, colors);
+    }
+
     fn init(&mut self, g: &mut Grid, cx: &mut Ctx) {
         let (cols, rows) = (g.cols as i32, g.rows as i32);
+        let [sky, water, waves, foam, moon, star_c] = self.pal;
+        let front = color::scale(water, 0.4);
+        self.glint_bg = mix(water, moon, 0.06);
         let hz = ((rows as f32 * 0.42).round() as i32).min(rows - 1).max(0);
         self.hz = hz;
         // niebo
         let den = (hz.max(2) - 1) as f32;
         for y in 0..hz {
-            let c = gradient(&[(0.0, 0x03050b), (0.7, 0x080d1a), (1.0, 0x0d1424)], y as f32 / den);
+            let c = gradient(&shifted([(0.0, 0x03050b), (0.7, 0x080d1a), (1.0, 0x0e1526)], 0x080d1a, sky), y as f32 / den);
             for x in 0..cols {
                 g.set(x, y, Cell::new(' ', c, c));
             }
         }
-        // księżyc z poświatą (wygładzone brzegi przez podpróbkowanie)
+        // księżyc z poświatą; brzegi wygładzone przez podpróbkowanie
         let mx = cols as f32 * 0.7;
-        let my = (hz as f32 * 0.36).max(1.0);
-        let r = (rows as f32 * 0.085).max(1.2); // promień w "szerokościach komórki"
+        let my = (hz as f32 * 0.4).max(1.0);
+        let r = (rows as f32 * 0.12).max(1.5); // promień w szerokościach komórki
+        self.mx = mx;
         let seed = (cx.rng.next_u32() & 0xFFFF) as i32;
-        let moon = 0xd4d0bc;
         for y in 0..hz {
             for x in 0..cols {
                 let dx = x as f32 + 0.5 - mx;
                 let dy = (y as f32 + 0.5 - my) * ASPECT;
                 let d = (dx * dx + dy * dy).sqrt();
                 let i = (y * cols + x) as usize;
-                if d < r * 3.5 {
-                    let k = (1.0 - d / (r * 3.5)).powi(2) * 0.55;
-                    let bg = color::lerp(g.cells[i].bg, 0x1e2434, k);
+                if d < r * 4.0 {
+                    let k = (1.0 - d / (r * 4.0)).powi(2) * 0.6;
+                    let bg = mix(g.cells[i].bg, mix(sky, moon, 0.1), k);
                     g.cells[i] = Cell::new(' ', bg, bg);
                 }
                 if d < r + 1.5 {
@@ -1029,7 +1454,10 @@ impl Effect for Ocean {
                             10..=13 => '▓',
                             _ => '█',
                         };
-                        let shade = 0.84 + 0.16 * smoothstep(0.35, 0.65, fbm(x as f32 * 0.5, y as f32, 2, seed));
+                        // pociemnienie brzegu + łagodne "morza" na tarczy
+                        let limb = (1.0 - (d / r).min(1.0).powi(2)).sqrt();
+                        let maria = smoothstep(0.4, 0.65, fbm(x as f32 * 0.22, y as f32 * 0.44, 3, seed));
+                        let shade = (0.8 + 0.2 * limb) * (1.0 - 0.13 * maria);
                         let bg = g.cells[i].bg;
                         g.cells[i] = Cell::new(ch, color::scale(moon, shade), bg);
                     }
@@ -1042,33 +1470,31 @@ impl Effect for Ocean {
         self.wave.clear();
         for ry in 0..wr {
             let d = (ry as f32 + 0.5) / wr.max(1) as f32;
-            let k1 = 0.26 / (0.08 + 0.92 * d);
-            let k2 = k1 * 1.73;
+            let k1 = 0.2 / (0.08 + 0.92 * d);
+            let k2 = k1 * 1.6;
             let p1 = cx.rng.range(0.0, 6.3);
             let p2 = cx.rng.range(0.0, 6.3);
-            let bg = color::lerp(0x0b1324, 0x040910, d.powf(0.7));
+            let bg = mix(water, front, d.powf(0.7));
             let near = d.powf(0.8);
-            let fg = [
-                bg,
-                color::lerp(0x17233a, 0x223856, near),
-                color::lerp(0x1d2d48, 0x33507a, near),
-                color::lerp(0x26385a, 0x7c90ac, near),
-            ];
+            let far_wave = mix(water, waves, 0.4);
+            let fg = [bg, mix(mix(water, waves, 0.28), mix(front, waves, 0.65), near), mix(far_wave, waves, near), mix(mix(far_wave, foam, 0.15), foam, near)];
             let gfg = [
                 bg,
-                color::lerp(0x3a3a3a, 0x6c6650, near),
-                color::lerp(0x5a584e, 0xa49c7c, near),
-                color::lerp(0x8a8670, 0xe0d8b4, near),
+                mix(mix(water, moon, 0.22), mix(front, moon, 0.5), near),
+                mix(mix(water, moon, 0.38), mix(front, moon, 0.77), near),
+                mix(mix(water, moon, 0.6), moon, near),
             ];
-            let hw = 0.6 + d * r * 1.1 + cx.rng.range(0.0, 1.0 + d * 2.0);
             self.rowp.push(WaterRow {
-                w1: 0.6 + 0.2 * d,
-                w2: -0.45,
+                w1: 0.55 + 0.2 * d,
+                w2: -0.42,
                 ph: cx.rng.range(0.0, 6.3),
-                bg,
-                gbg: color::lerp(bg, 0x161a24, 0.6),
-                gx0: (mx - hw).floor() as i32,
-                gx1: (mx + hw).ceil() as i32,
+                bg: [
+                    bg,
+                    mix(bg, mix(water, waves, 0.2), 0.25 * near),
+                    mix(bg, mix(water, waves, 0.2), 0.45 * near),
+                    mix(bg, mix(water, waves, 0.33), 0.6 * near),
+                ],
+                hw: 1.0 + d * r * 1.8 + cx.rng.range(0.0, 1.0 + d * 2.5),
                 fg,
                 gfg,
             });
@@ -1083,7 +1509,7 @@ impl Effect for Ocean {
         }
         self.layer.capture(g);
         let mut stars = std::mem::take(&mut self.stars);
-        make_stars(g, &mut cx.rng, (cols * hz / 90).max(0) as usize, hz - 1, 0.85, &mut stars);
+        make_stars(g, &mut cx.rng, (cols * hz / 70).max(0) as usize, hz - 1, star_c, &mut stars);
         // bez gwiazd w poświacie księżyca
         stars.retain(|s| {
             let (x, y) = ((s.i as i32 % cols) as f32 + 0.5 - mx, ((s.i as i32 / cols) as f32 + 0.5 - my) * ASPECT);
@@ -1096,30 +1522,40 @@ impl Effect for Ocean {
         let t = cx.t;
         twinkle(&mut self.stars, &mut self.layer, g, t);
         let cols = self.layer.cols;
-        for (ry, rp) in self.rowp.iter().enumerate() {
+        let wr = self.rowp.len() as i32;
+        let (start, n) = self.cur.advance(cx.dt, WAVE_HZ, wr);
+        for k in 0..n {
+            let ry = ((start + k) % wr) as usize;
+            let rp = &self.rowp[ry];
             let (s1t, c1t) = (rp.w1 * t).sin_cos();
             let (s2t, c2t) = (rp.w2 * t).sin_cos();
             // pasy fali przesuwające się ku patrzącemu
             let amp = 0.78 + 0.22 * (t * 0.35 - ry as f32 * 0.45 + rp.ph).sin();
             let y = self.hz + ry as i32;
             let row0 = ry * cols as usize;
+            let (gx0, gx1) = ((self.mx - rp.hw).floor() as i32, (self.mx + rp.hw).ceil() as i32);
             for x in 0..cols {
                 let w = self.wave[row0 + x as usize];
                 let h = 0.5 + amp * (0.31 * (w[0] * c1t + w[1] * s1t) + 0.19 * (w[2] * c2t + w[3] * s2t));
-                let glint = x >= rp.gx0 && x <= rp.gx1;
-                let th = if glint { [0.48, 0.6, 0.75] } else { [0.6, 0.73, 0.86] };
-                let l = if h < th[0] {
+                // odbicie księżyca: niższe progi i złote kolory bliżej środka pasa
+                let gk = if x >= gx0 && x <= gx1 { (1.0 - (x as f32 + 0.5 - self.mx).abs() / rp.hw).max(0.0) } else { 0.0 };
+                let s = 0.26 * gk;
+                let l = if h < 0.6 - s {
                     0
-                } else if h < th[1] {
+                } else if h < 0.73 - s {
                     1
-                } else if h < th[2] {
+                } else if h < 0.86 - s {
                     2
                 } else {
                     3
                 };
-                let (fg, bg) = if glint { (rp.gfg[l], rp.gbg) } else { (rp.fg[l], rp.bg) };
-                let i = (y * cols + x) as usize;
-                self.layer.set_bg(g, i, Cell::new(WAVE_CH[l], fg, bg));
+                let cell = if gk > 0.12 {
+                    let bg = mix(rp.bg[l], self.glint_bg, quant(gk, 3) * 0.35);
+                    Cell::new(WAVE_CH[l], if l == 0 { bg } else { rp.gfg[l] }, bg)
+                } else {
+                    Cell::new(WAVE_CH[l], rp.fg[l], rp.bg[l])
+                };
+                self.layer.set_bg(g, (y * cols + x) as usize, cell);
             }
         }
     }
@@ -1140,14 +1576,26 @@ pub fn campfire() -> Box<dyn Effect> {
         fy0: 0,
         center: 0.0,
         half: 1.0,
-        decay: 1,
+        cool: Vec::new(),
         acc: 0.0,
         sparks: Vec::new(),
         spark_acc: 0.0,
         embers: Vec::new(),
         pal: [Cell::new(' ', 0, 0); FIRE_LV],
+        slots: slot_defaults(FIRE_SLOTS),
+        ember: [0; 2],
+        spark: [0; 2],
     })
 }
+
+const FIRE_SLOTS: &[ColorSlot] = &[
+    ColorSlot { id: "bg", name: "Tło", default: 0x040303 },
+    ColorSlot { id: "flame", name: "Płomień", default: 0xe68a20 },
+    ColorSlot { id: "core", name: "Rdzeń ognia", default: 0xfcecb4 },
+    ColorSlot { id: "embers", name: "Żar", default: 0xc4460a },
+    ColorSlot { id: "sparks", name: "Iskry", default: 0xffd27a },
+    ColorSlot { id: "logs", name: "Polana", default: 0x4c2e18 },
+];
 
 /// Liczba poziomów palety ognia.
 const FIRE_LV: usize = 25;
@@ -1155,9 +1603,8 @@ const FIRE_LV: usize = 25;
 const FIRE_MAX: u16 = ((FIRE_LV - 1) * 16) as u16;
 /// Częstotliwość kroków symulacji ognia (Hz) – niezależna od FPS.
 const FIRE_HZ: f32 = 14.0;
-const FIRE_CH: [char; FIRE_LV] = [
-    ' ', ' ', '.', '.', ',', ':', ':', ';', '^', '^', '*', '*', '*', 'x', 'x', 's', 's', 'S', 'S', '#', '#', '$', '$', '@', '@',
-];
+/// Znaki według intensywności (od chłodnych czubków do żaru).
+const FIRE_CH: [char; FIRE_LV] = [' ', ' ', '.', '.', ':', ':', '^', '^', '*', '*', '*', '%', '%', '#', '#', '#', '▒', '▒', '▒', '▓', '▓', '▓', '█', '█', '█'];
 
 #[derive(Clone, Copy, Default)]
 struct Spark {
@@ -1173,7 +1620,7 @@ struct Spark {
 
 struct Campfire {
     layer: Layer,
-    /// Intensywności ognia fw×fh (ostatni wiersz = źródło, niewidoczne).
+    /// Intensywności ognia fw×fh (ostatni wiersz = źródło, ukryte za polanami).
     fire: Vec<u16>,
     /// Kolor tła sceny (poświata) pod obszarem ognia.
     glow: Vec<u32>,
@@ -1183,17 +1630,22 @@ struct Campfire {
     fy0: i32,
     center: f32,
     half: f32,
-    decay: u32,
+    /// Zakres losowego wygaszania na wiersz, per kolumna (boki stygną szybciej).
+    cool: Vec<u32>,
     acc: f32,
     sparks: Vec<Spark>,
     spark_acc: f32,
-    /// Żarzące się punkty na polanach (indeksy komórek).
+    /// Żarzące się miejsca na polanach (x, y, faza).
     embers: Vec<(i32, i32, f32)>,
     pal: [Cell; FIRE_LV],
+    /// Kolory slotów; żar na polanach i iskry: [od, do].
+    slots: [u32; 6],
+    ember: [u32; 2],
+    spark: [u32; 2],
 }
 
 impl Campfire {
-    /// Jeden krok algorytmu "doom fire".
+    /// Jeden krok algorytmu "doom fire" (symetryczny rozrzut na boki).
     fn tick(&mut self, rng: &mut Rng, t: f32) {
         let (fw, fh) = (self.fw, self.fh);
         if fw <= 0 || fh < 2 {
@@ -1203,18 +1655,18 @@ impl Campfire {
         for x in 0..fw {
             let dx = (x as f32 + self.fx0 as f32 + 0.5 - self.center) / self.half;
             let base = (1.0 - dx * dx).max(0.0).sqrt();
-            let flick = 0.45 + 0.55 * noise2(x as f32 * 0.35, t * 2.5, 17);
-            let v = FIRE_MAX as f32 * base * flick * rng.range(0.75, 1.0);
+            // płomienie w "językach": szum wzdłuż podstawy zmienny w czasie
+            let flick = 0.5 + 0.5 * noise2(x as f32 * 0.2, t * 1.6, 17);
+            let v = FIRE_MAX as f32 * base.powf(0.6) * flick * rng.range(0.85, 1.0);
             self.fire[src + x as usize] = v as u16;
         }
-        let dmax = self.decay * 2 + 1;
         for y in 1..fh {
             for x in 0..fw {
                 let s = (y * fw + x) as usize;
                 let v = self.fire[s];
                 let r = rng.next_u32();
                 let nx = (x + [-1, 0, 0, 1][(r & 3) as usize]).clamp(0, fw - 1);
-                let dec = ((r >> 2) % dmax) as u16;
+                let dec = ((r >> 2) % self.cool[x as usize]) as u16;
                 self.fire[((y - 1) * fw + nx) as usize] = v.saturating_sub(dec);
             }
         }
@@ -1222,11 +1674,23 @@ impl Campfire {
 }
 
 impl Effect for Campfire {
+    fn colors(&self) -> &'static [ColorSlot] {
+        FIRE_SLOTS
+    }
+
+    fn set_colors(&mut self, colors: &[u32]) {
+        set_slots(&mut self.slots, colors);
+    }
+
     fn init(&mut self, g: &mut Grid, cx: &mut Ctx) {
         let (cols, rows) = (g.cols as i32, g.rows as i32);
+        let [bg, flame, core, embers, sparks, logs] = self.slots;
+        let glow_c = mix(bg, embers, 0.1);
+        self.ember = [mix(bg, embers, 0.55), mix(embers, flame, 0.6)];
+        self.spark = [sparks, mix(bg, embers, 0.43)];
         let log_rows = if rows >= 8 { 2 } else { 1 };
-        let fh = ((rows as f32 * 0.42).round() as i32).min(rows - log_rows).max(1) + 1;
-        let base_w = (fh as f32 * 1.6).max(3.0).min(cols as f32 * 0.8);
+        let fh = ((rows as f32 * 0.45).round() as i32).min(rows - log_rows).max(1) + 1;
+        let base_w = (fh as f32 * 1.7).max(3.0).min(cols as f32 * 0.8);
         let fw = (base_w as i32 + 2 * fh + 4).min(cols).max(1);
         self.fh = fh;
         self.fw = fw;
@@ -1235,20 +1699,27 @@ impl Effect for Campfire {
         self.fx0 = ((cols - fw) / 2).max(0);
         // wiersz ekranu odpowiadający wierszowi 0 bufora (źródło chowa się za polanami)
         self.fy0 = rows - log_rows - (fh - 1);
-        self.decay = ((FIRE_MAX as f32 / (0.62 * (fh - 1).max(1) as f32)) as u32).max(1);
-        self.acc = 0.0;
+        // wygaszanie: w środku płomień sięga ~90% wysokości, na bokach dużo niżej
+        let decay = FIRE_MAX as f32 * 0.8 / (0.9 * (fh - 1).max(1) as f32);
+        self.cool.clear();
+        for x in 0..fw {
+            let dx = ((x + self.fx0) as f32 + 0.5 - self.center) / self.half;
+            self.cool.push(((decay * (1.0 + 1.6 * dx * dx)) as u32).max(1) * 2 + 1);
+        }
+        // pierwsza klatka od razu robi krok i rysuje ogień
+        self.acc = 1.0 / FIRE_HZ;
         self.fire.clear();
         self.fire.resize((fw * fh) as usize, 0);
 
         // tło: ciemność z ciepłą poświatą wokół ogniska
-        let (gx, gy) = (self.center, (rows - log_rows) as f32 - fh as f32 * 0.35);
-        let rad = fh as f32 * 2.6 + 4.0;
+        let (gx, gy) = (self.center, (rows - log_rows) as f32 - fh as f32 * 0.3);
+        let rad = fh as f32 * 2.2 + 4.0;
         for y in 0..rows {
             for x in 0..cols {
                 let dx = x as f32 + 0.5 - gx;
                 let dy = (y as f32 + 0.5 - gy) * ASPECT;
                 let k = (1.0 - (dx * dx + dy * dy).sqrt() / rad).max(0.0);
-                let c = color::lerp(0x050304, 0x1e0c05, quant(k * k, 12));
+                let c = mix(bg, glow_c, k * k);
                 g.set(x, y, Cell::new(' ', c, c));
             }
         }
@@ -1261,48 +1732,52 @@ impl Effect for Campfire {
             }
         }
 
-        // polana: dwa kłody + kamienie
+        // polana: dwie kłody (kora ▓, jaśniejsze ścięte końce) + kamienie
         let cxi = self.center as i32;
         let wlog = (base_w * 0.5) as i32;
-        let bark = 0x4e2e18;
-        let end = 0x6e4426;
         self.embers.clear();
         for (row, w) in [(rows - 1, wlog + 2), (rows - 2, wlog)].into_iter().take(log_rows as usize) {
             for x in cxi - w..=cxi + w {
-                let ch = if x == cxi - w {
-                    '('
-                } else if x == cxi + w {
-                    ')'
-                } else if (x + row) % 3 == 0 {
-                    '-'
+                let end = x == cxi - w || x == cxi + w;
+                let h = hash2(x, row);
+                let c = if end {
+                    Cell::new('█', color::scale(logs, 1.4), color::scale(logs, 0.76))
                 } else {
-                    '='
+                    // kora: podwójne linie (słoje) na brązowym drewnie
+                    Cell::new('═', if h % 3 == 0 { color::scale(logs, 1.25) } else { logs }, color::scale(logs, 0.6))
                 };
-                let bg = g.get(x.clamp(0, cols - 1) as usize, row as usize).bg;
-                g.set(x, row, Cell::new(ch, if ch == '(' || ch == ')' { end } else { bark }, bg));
-                if ch != '(' && ch != ')' && cx.rng.chance(0.18) {
+                g.set(x, row, c);
+                if !end && row == rows - log_rows && cx.rng.chance(0.3) {
                     self.embers.push((x, row, cx.rng.range(0.0, 6.3)));
                 }
             }
         }
-        // kamienie wokół
         for side in [-1i32, 1] {
             let x0 = cxi + side * (wlog + 4);
             for k in 0..3 {
                 let x = x0 + side * k * 2;
-                let ch = if k == 1 { 'O' } else { 'o' };
                 let bg = g.get(x.clamp(0, cols - 1) as usize, (rows - 1) as usize).bg;
-                g.set(x, rows - 1, Cell::new(ch, 0x3c3632, bg));
+                g.set(x, rows - 1, Cell::new(if k == 1 { 'O' } else { 'o' }, mix(grey(logs), logs, 0.3), bg));
+            }
+        }
+        // kilka przygaszonych gwiazd nad ogniskiem
+        for _ in 0..(cols * rows / 260) {
+            let (x, y) = (cx.rng.below(cols as usize) as i32, cx.rng.below((rows / 2).max(1) as usize) as i32);
+            let cbg = g.get(x as usize, y as usize).bg;
+            if cbg == bg {
+                let star = mix(bg, grey(core), cx.rng.pick(&[0.2, 0.26, 0.16]));
+                g.set(x, y, Cell::new(cx.rng.pick(&['.', '·', '·', '+']), star, bg));
             }
         }
         self.layer.capture(g);
 
         // paleta: czerń → czerwień → pomarańcz → żółć → biel (stonowana)
-        let stops = [(0.0, 0x000000), (0.2, 0x3c0c04), (0.42, 0x8c2206), (0.62, 0xc8500c), (0.8, 0xe69a2c), (0.93, 0xf2cf70), (1.0, 0xf8ecc0)];
+        let stops =
+            [(0.0, bg), (0.12, mix(bg, embers, 0.2)), (0.3, mix(bg, embers, 0.6)), (0.48, embers), (0.64, flame), (0.8, mix(flame, core, 0.45)), (1.0, core)];
         for (l, p) in self.pal.iter_mut().enumerate() {
             let v = l as f32 / (FIRE_LV - 1) as f32;
             let fg = gradient(&stops, v);
-            *p = Cell::new(FIRE_CH[l], fg, color::scale(fg, 0.28));
+            *p = Cell::new(FIRE_CH[l], fg, color::scale(fg, 0.34));
         }
         self.sparks.clear();
         self.sparks.resize(32, Spark::default());
@@ -1325,9 +1800,10 @@ impl Effect for Campfire {
         }
         self.acc = self.acc.min(1.0 / FIRE_HZ);
 
-        // ogień (bez wiersza źródła)
+        // ogień (bez wiersza źródła) – tylko gdy symulacja zrobiła krok
         let (cols, rows) = (self.layer.cols, self.layer.rows);
-        for y in 0..self.fh - 1 {
+        let fire_rows = if n > 0 { self.fh - 1 } else { 0 };
+        for y in 0..fire_rows {
             let sy = self.fy0 + y;
             if sy < 0 || sy >= rows {
                 continue;
@@ -1344,17 +1820,17 @@ impl Effect for Campfire {
                     Cell::new(' ', glow, glow)
                 } else {
                     let p = self.pal[l];
-                    Cell::new(p.ch, p.fg, if l >= 9 { p.bg } else { glow })
+                    Cell::new(p.ch, p.fg, if l >= 8 { p.bg } else { glow })
                 };
                 self.layer.set_bg(g, (sy * cols + sx) as usize, c);
             }
         }
 
-        // żar na polanach
+        // żar w szczelinach kory
         for &(x, y, ph) in &self.embers {
-            let b = quant(0.5 + 0.5 * (t * 1.7 + ph).sin() * noise2(t * 0.8, ph * 3.0, 5), 3);
-            if b > 0.4 {
-                self.layer.put(g, x, y, if b > 0.8 { '*' } else { '·' }, color::lerp(0x6a1a06, 0xe8782a, b));
+            let b = quant(0.5 + 0.5 * (t * 1.3 + ph).sin() * (0.4 + noise2(t * 0.7, ph * 3.0, 5)), 4);
+            if b > 0.3 {
+                self.layer.put(g, x, y, '═', mix(self.ember[0], self.ember[1], b));
             }
         }
 
@@ -1365,7 +1841,7 @@ impl Effect for Campfire {
             if let Some(s) = self.sparks.iter_mut().find(|s| !s.on) {
                 *s = Spark {
                     x: self.center + cx.rng.range(-self.half * 0.6, self.half * 0.6),
-                    y: (self.fy0 as f32 + self.fh as f32 * 0.55).max(0.0),
+                    y: (self.fy0 as f32 + self.fh as f32 * 0.45).max(0.0),
                     vx: cx.rng.range(-1.2, 1.2),
                     vy: -cx.rng.range(4.0, 8.0),
                     age: 0.0,
@@ -1385,7 +1861,7 @@ impl Effect for Campfire {
             s.x += (s.vx + 1.4 * (s.age * 3.0 + s.ph).sin()) * dt;
             s.y += s.vy * dt;
             s.vy *= 1.0 - 0.35 * dt;
-            let c = color::lerp(0xffd27a, 0x5a1404, quant(a, 6));
+            let c = mix(self.spark[0], self.spark[1], quant(a, 6));
             let ch = if a < 0.25 {
                 '*'
             } else if a < 0.65 {
@@ -1403,8 +1879,24 @@ impl Effect for Campfire {
 // ===========================================================================
 
 pub fn meadow() -> Box<dyn Effect> {
-    Box::new(Meadow { layer: Layer::new(), top: Vec::new(), flowers: Vec::new(), stars: Vec::new() })
+    Box::new(Meadow {
+        layer: Layer::new(),
+        top: Vec::new(),
+        flowers: Vec::new(),
+        stars: Vec::new(),
+        pal: slot_defaults(MEADOW_SLOTS),
+        cur: RowCursor::default(),
+    })
 }
+
+const MEADOW_SLOTS: &[ColorSlot] = &[
+    ColorSlot { id: "bg", name: "Tło", default: 0x090b18 },
+    ColorSlot { id: "dusk", name: "Zmierzch", default: 0x1e1626 },
+    ColorSlot { id: "stars", name: "Gwiazdy", default: 0x707688 },
+    ColorSlot { id: "grass", name: "Trawa", default: 0x47783a },
+    ColorSlot { id: "flowers", name: "Kwiaty", default: 0xc06878 },
+    ColorSlot { id: "flowers2", name: "Kwiaty 2", default: 0xd0b048 },
+];
 
 #[derive(Clone, Copy)]
 struct Flower {
@@ -1420,6 +1912,9 @@ struct Meadow {
     top: Vec<i32>,
     flowers: Vec<Flower>,
     stars: Vec<Star>,
+    pal: [u32; 6],
+    /// Kursor kolumn do odświeżenia wychylenia trawy.
+    cur: RowCursor,
 }
 
 /// Wychylenie trawy: fala wiatru przesuwająca się po łące + porywy.
@@ -1430,52 +1925,81 @@ fn grass_lean(x: f32, t: f32) -> f32 {
 }
 
 impl Effect for Meadow {
+    fn colors(&self) -> &'static [ColorSlot] {
+        MEADOW_SLOTS
+    }
+
+    fn set_colors(&mut self, colors: &[u32]) {
+        set_slots(&mut self.pal, colors);
+    }
+
     fn init(&mut self, g: &mut Grid, cx: &mut Ctx) {
         let (cols, rows) = (g.cols as i32, g.rows as i32);
         let zone = (rows / 3).max(2).min(rows);
         let gz = rows - zone;
-        paint_vgrad(g, &[(0.0, 0x04050c), (0.45, 0x090b18), (0.68, 0x141224), (1.0, 0x1a1420)]);
+        let [bg, dusk, star_c, grass, f1, f2] = self.pal;
+        paint_vgrad(g, &[(0.0, shift(0x04050c, 0x090b18, bg)), (0.4, bg), (0.62, mix(bg, dusk, 0.6)), (0.75, dusk), (1.0, dusk)]);
         let mut stars = std::mem::take(&mut self.stars);
-        make_stars(g, &mut cx.rng, (cols * gz / 120).max(0) as usize, gz * 2 / 3, 0.8, &mut stars);
+        make_stars(g, &mut cx.rng, (cols * gz / 120).max(0) as usize, gz * 2 / 3, star_c, &mut stars);
         self.stars = stars;
-        // daleki pagórek na horyzoncie
+        // dalekie, łagodne wzgórza za łąką (wierzch wygładzony blokami ▁▂▃▄)
         let seed = (cx.rng.next_u32() & 0xFFFF) as i32;
+        let hill = color::scale(mix(bg, dusk, 0.25), 0.85);
         for x in 0..cols {
-            let hh = (fbm(x as f32 * 0.02, 0.3, 3, seed) * rows as f32 * 0.12) as i32;
-            for y in (gz - hh).max(0)..gz.min(rows) {
-                g.set(x, y, Cell::new(' ', 0x0a0c14, 0x0a0c14));
+            let hh = 1.0 + rows as f32 * (0.03 + 0.13 * fbm(x as f32 * 0.012, 0.3, 3, seed));
+            let l = (hh * 8.0).round() as i32;
+            let top = gz - l / 8;
+            for y in top.max(0)..rows {
+                g.set(x, y, Cell::new(' ', hill, hill));
+            }
+            if l % 8 > 0 && top > 0 {
+                let bg = g.get(x as usize, (top - 1) as usize).bg;
+                g.set(x, top - 1, Cell::new(part_block(l % 8), hill, bg));
             }
         }
-        // trawa: wysokość źdźbła per kolumna (kępy z szumu + losowość)
-        let body = ['|', '|', '|', '\'', ',', ';', '/', '\\', ' ', '|', '!'];
+        // trawa: czubki źdźbeł nad ciemną masą łąki
+        let tex = ['|', '\'', ',', '/', '\\', '"', '|', ';'];
         self.top.clear();
         for x in 0..cols {
-            let n = noise2(x as f32 * 0.08, 1.5, seed + 1);
-            let bh = (zone as f32 * (0.3 + 0.45 * n + 0.25 * cx.rng.f32())).round() as i32;
-            let top = (rows - bh.max(1)).max(gz).min(rows - 1);
+            let n = noise2(x as f32 * 0.09, 1.5, seed + 1);
+            let mut bh = zone as f32 * (0.3 + 0.4 * n + 0.2 * cx.rng.f32());
+            if cx.rng.chance(0.12) {
+                bh += zone as f32 * 0.22;
+            }
+            let top = (rows - (bh.round() as i32).max(1)).max(gz - 1).max(0).min(rows - 1);
             self.top.push(top);
+            // każde źdźbło ma trochę inny odcień (głębia, mniej "grzebienia")
+            let tone = cx.rng.range(0.6, 1.1);
             for y in top..rows {
                 let k = y - top;
-                let depth = (y - gz) as f32 / zone as f32;
-                let bright = (1.0 - depth * 0.75 - (k as f32 * 0.06).min(0.3)).max(0.08);
-                let fg = color::lerp(0x0b1a0d, 0x3d6a34, bright);
-                let bg = color::lerp(0x060b07, 0x0a120a, 1.0 - depth);
-                let ch = if k < 3 { '|' } else { cx.rng.pick(&body) };
-                g.set(x, y, Cell::new(ch, fg, bg));
+                let depth = ((y - gz) as f32 / zone as f32).clamp(0.0, 1.0);
+                let mass = mix(color::scale(grass, 0.18), color::scale(grass, 0.075), depth);
+                let i = (y * cols + x) as usize;
+                let cell = if k < 3 {
+                    let fg = color::scale(mix(grass, color::scale(grass, 0.58), depth * 0.8 + k as f32 * 0.1), tone);
+                    Cell::new('|', fg, if k < 2 { g.cells[i].bg } else { mass })
+                } else if cx.rng.chance(0.2) {
+                    Cell::new(cx.rng.pick(&tex), mix(mass, color::scale(grass, 0.62), 0.4 - depth * 0.2), mass)
+                } else {
+                    Cell::new(' ', mass, mass)
+                };
+                g.cells[i] = cell;
             }
         }
         self.layer.capture(g);
         // kwiaty na wyższych źdźbłach
-        let pal = [0xc06878, 0xd0b048, 0x9474c4, 0xc8c8d2, 0xc87a44, 0xd890b0];
+        // paleta kwiatów rozpięta z dwóch kolorów
+        let white = color::scale(grey(mix(f1, f2, 0.5)), 1.35);
+        let pal = [f1, f2, hue_rot(f1, -85.0), white, hue_rot(f2, -25.0), mix(f1, white, 0.3)];
         self.flowers.clear();
-        let nf = (cols / 7).max(1);
+        let nf = (cols / 6).max(1);
         for _ in 0..nf {
             let x = cx.rng.below(cols as usize) as i32;
             let top = self.top[x as usize];
-            if top - 1 < gz - 1 || rows - top < zone / 2 {
+            if top < 1 || rows - top < zone / 2 {
                 continue;
             }
-            let ch = cx.rng.pick(&['*', 'o', '•', '@', '°', '*']);
+            let ch = cx.rng.pick(&['*', 'o', '•', '*', '°', '•']);
             self.flowers.push(Flower { x, y: top - 1, ch, c: color::scale(cx.rng.pick(&pal), cx.rng.range(0.7, 0.95)) });
         }
     }
@@ -1485,7 +2009,9 @@ impl Effect for Meadow {
         self.layer.restore(g);
         twinkle(&mut self.stars, &mut self.layer, g, t);
         let (cols, rows) = (self.layer.cols, self.layer.rows);
-        for x in 0..cols {
+        let (start, n) = self.cur.advance(cx.dt, 20.0, cols);
+        for k in 0..n {
+            let x = (start + k) % cols;
             let lean = grass_lean(x as f32, t);
             let top = self.top[x as usize];
             for (k, th) in [0.22f32, 0.5, 0.8].iter().enumerate() {
@@ -1527,8 +2053,16 @@ impl Effect for Meadow {
 // ===========================================================================
 
 pub fn fireflies() -> Box<dyn Effect> {
-    Box::new(Fireflies { layer: Layer::new(), flies: Vec::new(), stars: Vec::new(), ymin: 0.0, ymax: 0.0 })
+    Box::new(Fireflies { layer: Layer::new(), flies: Vec::new(), stars: Vec::new(), ymin: 0.0, ymax: 0.0, pal: slot_defaults(FLY_SLOTS) })
 }
+
+const FLY_SLOTS: &[ColorSlot] = &[
+    ColorSlot { id: "bg", name: "Tło", default: 0x080d12 },
+    ColorSlot { id: "flies", name: "Świetliki", default: 0xd4ee6c },
+    ColorSlot { id: "glow", name: "Poświata", default: 0x2e4212 },
+    ColorSlot { id: "forest", name: "Las", default: 0x030605 },
+    ColorSlot { id: "stars", name: "Gwiazdy", default: 0x4d515e },
+];
 
 #[derive(Clone, Copy)]
 struct Fly {
@@ -1545,6 +2079,7 @@ struct Fireflies {
     stars: Vec<Star>,
     ymin: f32,
     ymax: f32,
+    pal: [u32; 5],
 }
 
 /// Jasność świetlika 0..1: krótki błysk, potem przerwa.
@@ -1572,15 +2107,25 @@ fn tree_profile(x: i32, trees: &[(f32, f32, f32, bool)]) -> f32 {
 }
 
 impl Effect for Fireflies {
+    fn colors(&self) -> &'static [ColorSlot] {
+        FLY_SLOTS
+    }
+
+    fn set_colors(&mut self, colors: &[u32]) {
+        set_slots(&mut self.pal, colors);
+    }
+
     fn init(&mut self, g: &mut Grid, cx: &mut Ctx) {
         let (cols, rows) = (g.cols as i32, g.rows as i32);
-        paint_vgrad(g, &[(0.0, 0x04060b), (0.6, 0x080d12), (1.0, 0x0c1614)]);
+        let [bg, _, glow, forest, star_c] = self.pal;
+        paint_vgrad(g, &shifted([(0.0, 0x04060b), (0.6, 0x080d12), (1.0, 0x0c1614)], 0x080d12, bg));
         let mut stars = std::mem::take(&mut self.stars);
-        make_stars(g, &mut cx.rng, (cols * rows / 400) as usize, rows / 2, 0.55, &mut stars);
+        make_stars(g, &mut cx.rng, (cols * rows / 400) as usize, rows / 2, star_c, &mut stars);
+        let far = mix(mix(forest, bg, 0.7), glow, 0.12);
         self.stars = stars;
         // dwie warstwy lasu: dalsza (jaśniejsza) i bliższa (prawie czarna)
         let mut trees: Vec<(f32, f32, f32, bool)> = Vec::new();
-        for (layer_i, (base, hmin, hmax, col)) in [(0.74f32, 0.1f32, 0.22f32, 0x08100f), (0.86, 0.12, 0.3, 0x030605)].into_iter().enumerate() {
+        for (layer_i, (base, hmin, hmax, col)) in [(0.74f32, 0.1f32, 0.22f32, far), (0.86, 0.12, 0.3, forest)].into_iter().enumerate() {
             trees.clear();
             let mut x = -cx.rng.range(0.0, 4.0);
             while x < cols as f32 + 6.0 {
@@ -1640,13 +2185,13 @@ impl Effect for Fireflies {
         // poświata (najpierw wszystkie, potem same świetliki – bez nadpisywania)
         for f in &self.flies {
             let b = quant(fly_glow(f, t), 8);
-            if b > 0.55 {
+            if b > 0.4 {
                 let (x, y) = (f.x.floor() as i32, f.y.floor() as i32);
-                for (dx, k) in [(-1, 0.35f32), (1, 0.35), (0, 0.6)] {
-                    if let Some(i) = self.layer.idx(x + dx, y) {
-                        let bg = color::lerp(self.layer.bg[i].bg, 0x2a3a12, (b - 0.45) * k);
+                for (dx, dy, k) in [(-1, 0, 0.45f32), (1, 0, 0.45), (0, -1, 0.15), (0, 1, 0.15), (0, 0, 0.8)] {
+                    if let Some(i) = self.layer.idx(x + dx, y + dy) {
+                        let bg = mix(self.layer.bg[i].bg, self.pal[2], (b - 0.3) * k);
                         let c = g.cells[i];
-                        self.layer.put_cell(g, x + dx, y, Cell::new(c.ch, c.fg, bg));
+                        self.layer.put_cell(g, x + dx, y + dy, Cell::new(c.ch, c.fg, bg));
                     }
                 }
             }
@@ -1663,7 +2208,7 @@ impl Effect for Fireflies {
             } else {
                 '●'
             };
-            self.layer.put_over(g, f.x.floor() as i32, f.y.floor() as i32, ch, color::lerp(0x2c3a12, 0xd4ee6c, b));
+            self.layer.put_over(g, f.x.floor() as i32, f.y.floor() as i32, ch, mix(self.pal[2], self.pal[1], b));
         }
     }
 }
@@ -1673,15 +2218,23 @@ impl Effect for Fireflies {
 // ===========================================================================
 
 pub fn fog() -> Box<dyn Effect> {
-    Box::new(Fog { tex: Vec::new(), scene: Vec::new(), lv: Vec::new(), cols: 0, rows: 0, cursor: 0.0, acc: 0.0 })
+    Box::new(Fog { tex: Vec::new(), scene: Vec::new(), lv: Vec::new(), cols: 0, rows: 0, cursor: 0, acc: 0.0, pal: slot_defaults(FOG_SLOTS) })
 }
 
+const FOG_SLOTS: &[ColorSlot] = &[
+    ColorSlot { id: "bg", name: "Tło", default: 0x0e1115 },
+    ColorSlot { id: "fog", name: "Mgła", default: 0x383d44 },
+    ColorSlot { id: "mist", name: "Drobinki mgły", default: 0x6c7279 },
+    ColorSlot { id: "trees", name: "Drzewa", default: 0x07090b },
+    ColorSlot { id: "moon", name: "Poświata księżyca", default: 0x23272d },
+];
+
+/// Wymiary tekstury szumu (potęgi dwójki – szybkie zawijanie maską).
 const FOG_TW: usize = 256;
 const FOG_TH: usize = 128;
-const FOG_LV: usize = 8;
-const FOG_CH: [char; FOG_LV] = [' ', ' ', '.', '.', ':', '░', '░', '▒'];
+const FOG_LV: usize = 10;
 /// Ile razy na sekundę odświeżana jest cała mgła (rozłożone na klatki).
-const FOG_HZ: f32 = 6.0;
+const FOG_HZ: f32 = 4.0;
 
 struct Fog {
     tex: Vec<f32>,
@@ -1691,40 +2244,107 @@ struct Fog {
     lv: Vec<u8>,
     cols: i32,
     rows: i32,
-    cursor: f32,
+    cursor: i32,
     acc: f32,
+    pal: [u32; 5],
+}
+
+/// Znak mgły: rzadkie kropki przy cienkiej mgle, bloki przy gęstej
+/// (stały wzór z hasha – bez migotania, łagodne przejścia między poziomami).
+fn fog_char(l: usize, h: u32) -> char {
+    match l {
+        0..=4 => ' ',
+        5 => {
+            if h % 5 == 0 {
+                '·'
+            } else {
+                ' '
+            }
+        }
+        6 => {
+            if h % 3 == 0 {
+                '·'
+            } else {
+                ' '
+            }
+        }
+        7 => match h % 3 {
+            0 => '░',
+            1 => '·',
+            _ => ' ',
+        },
+        8 => {
+            if h % 4 == 0 {
+                '·'
+            } else {
+                '░'
+            }
+        }
+        _ => {
+            if h % 4 == 0 {
+                '▒'
+            } else {
+                '░'
+            }
+        }
+    }
 }
 
 impl Fog {
     fn update_row(&mut self, g: &mut Grid, y: i32, t: f32) {
         let yf = y as f32 / self.rows.max(1) as f32;
-        let low = 0.3 + 0.7 * yf.powf(0.8);
+        // mgła gęstsza nisko, przy ziemi
+        let low = 0.15 + 0.85 * yf.powf(1.3);
+        let (ya, yb) = (y as f32 * 0.6 + t * 0.04, y as f32 * 1.2 + 41.0 - t * 0.03);
         for x in 0..self.cols {
-            let a = tex_sample(&self.tex, FOG_TW, FOG_TH, x as f32 * 0.42 + t * 0.45, y as f32 * 0.84 + t * 0.06);
-            let b = tex_sample(&self.tex, FOG_TW, FOG_TH, x as f32 * 0.9 - t * 0.3 + 97.0, y as f32 * 1.8 + 41.0 - t * 0.04);
-            let v = smoothstep(0.36, 0.66, a * 0.65 + b * 0.35) * low;
+            // pasma rozciągnięte w poziomie, dwie warstwy płynące w przeciwne strony
+            let a = tex_sample(&self.tex, FOG_TW, FOG_TH, x as f32 * 0.18 + t * 0.22, ya);
+            let b = tex_sample(&self.tex, FOG_TW, FOG_TH, x as f32 * 0.5 - t * 0.2 + 97.0, yb);
+            let v = smoothstep(0.4, 0.63, a * 0.6 + b * 0.4) * low;
             let l = ((v * (FOG_LV - 1) as f32).round() as usize).min(FOG_LV - 1);
             let i = (y * self.cols + x) as usize;
             if self.lv[i] as usize != l {
                 self.lv[i] = l as u8;
                 let k = l as f32 / (FOG_LV - 1) as f32;
-                let bg = color::lerp(self.scene[i], 0x262a30, k * 0.45);
-                let fg = color::lerp(0x23272c, 0x666c74, k);
-                g.cells[i] = Cell::new(FOG_CH[l], fg, bg);
+                let bg = mix(self.scene[i], self.pal[1], k * 0.75);
+                let fg = mix(mix(self.pal[0], self.pal[1], 0.8), self.pal[2], k);
+                g.cells[i] = Cell::new(fog_char(l, hash2(x, y)), fg, bg);
             }
         }
     }
 }
 
 impl Effect for Fog {
+    fn colors(&self) -> &'static [ColorSlot] {
+        FOG_SLOTS
+    }
+
+    fn set_colors(&mut self, colors: &[u32]) {
+        set_slots(&mut self.pal, colors);
+    }
+
     fn init(&mut self, g: &mut Grid, cx: &mut Ctx) {
         let (cols, rows) = (g.cols as i32, g.rows as i32);
         self.cols = cols;
         self.rows = rows;
-        paint_vgrad(g, &[(0.0, 0x07090c), (0.7, 0x0e1115), (1.0, 0x111418)]);
+        let [bg, _, _, tree_c, moon] = self.pal;
+        paint_vgrad(g, &shifted([(0.0, 0x07090c), (0.7, 0x0e1115), (1.0, 0x111418)], 0x0e1115, bg));
+        // księżyc ukryty za mgłą: tylko łagodna poświata
+        let (mx, my, rad) = (cols as f32 * 0.76, rows as f32 * 0.22, rows as f32 * 1.1 + 4.0);
+        for y in 0..rows {
+            for x in 0..cols {
+                let (dx, dy) = (x as f32 + 0.5 - mx, (y as f32 + 0.5 - my) * ASPECT);
+                let k = (1.0 - (dx * dx + dy * dy).sqrt() / rad).max(0.0);
+                if k > 0.0 {
+                    let i = (y * cols + x) as usize;
+                    let c = mix(g.cells[i].bg, moon, k * k);
+                    g.cells[i] = Cell::new(' ', c, c);
+                }
+            }
+        }
         // sylwetki drzew we mgle: dwie warstwy
         let mut trees: Vec<(f32, f32, f32, bool)> = Vec::new();
-        for (base, hmax, col) in [(0.8f32, 0.3f32, 0x0c0f12), (0.93, 0.4, 0x07090b)] {
+        for (base, hmax, col) in [(0.8f32, 0.3f32, mix(tree_c, bg, 0.7)), (0.93, 0.4, tree_c)] {
             trees.clear();
             let mut x = -cx.rng.range(0.0, 6.0);
             while x < cols as f32 + 6.0 {
@@ -1748,7 +2368,7 @@ impl Effect for Fog {
         for y in 0..rows {
             self.update_row(g, y, cx.t);
         }
-        self.cursor = 0.0;
+        self.cursor = 0;
         self.acc = 0.0;
     }
 
@@ -1758,9 +2378,9 @@ impl Effect for Fog {
         let n = (self.acc.floor() as i32).min(self.rows);
         self.acc -= n as f32;
         for _ in 0..n {
-            let y = self.cursor as i32 % self.rows.max(1);
+            let y = self.cursor % self.rows.max(1);
             self.update_row(g, y, cx.t);
-            self.cursor = ((y + 1) % self.rows.max(1)) as f32;
+            self.cursor = (y + 1) % self.rows.max(1);
         }
     }
 }
@@ -1770,11 +2390,29 @@ impl Effect for Fog {
 // ===========================================================================
 
 pub fn autumn_leaves() -> Box<dyn Effect> {
-    Box::new(Autumn { layer: Layer::new(), leaves: Vec::new(), pile: Vec::new(), pmax: Vec::new() })
+    Box::new(Autumn {
+        layer: Layer::new(),
+        leaves: Vec::new(),
+        pile: Vec::new(),
+        pmax: Vec::new(),
+        crown: Vec::new(),
+        pal: slot_defaults(AUTUMN_SLOTS),
+        leaf_pal: [0; 7],
+    })
 }
 
-const LEAF_PAL: [u32; 7] = [0xb85a1c, 0xa03820, 0xc89028, 0x80542a, 0xb07020, 0x8c2c1a, 0xc0a038];
-const LEAF_FACE: [char; 4] = ['&', '@', '%', '*'];
+const AUTUMN_SLOTS: &[ColorSlot] = &[
+    ColorSlot { id: "bg", name: "Tło", default: 0x110c10 },
+    ColorSlot { id: "leaves", name: "Liście", default: 0xc8641e },
+    ColorSlot { id: "leaves2", name: "Liście 2", default: 0xb03c20 },
+    ColorSlot { id: "leaves3", name: "Liście 3", default: 0xd49a2a },
+    ColorSlot { id: "crown", name: "Korona drzew", default: 0x0e0807 },
+];
+
+/// Liść widziany "z przodu" (gwiazdka przypomina liść klonu).
+const LEAF_FACE: [char; 6] = ['*', '*', '*', '•', '&', '*'];
+/// Pusta komórka w kupce liści (bez znaku, samo przyciemnione tło).
+const NO_LEAF: char = ' ';
 const TUMBLE: [char; 4] = ['/', '-', '\\', '|'];
 
 #[derive(Clone, Copy)]
@@ -1796,29 +2434,37 @@ struct Autumn {
     /// Wysokość kupki liści w kolumnie (w komórkach) i jej limit.
     pile: Vec<i32>,
     pmax: Vec<i32>,
-}
-
-fn new_leaf(rng: &mut Rng, cols: f32, y: f32) -> Leaf {
-    Leaf {
-        x0: rng.range(-4.0, cols + 4.0),
-        y,
-        vy: rng.range(1.5, 3.2),
-        amp: rng.range(1.2, 4.5),
-        w: rng.range(0.8, 1.6),
-        ph: rng.range(0.0, 6.3),
-        face: rng.pick(&LEAF_FACE),
-        c: rng.pick(&LEAF_PAL),
-        tumble: rng.chance(0.25),
-    }
+    /// Dolna krawędź korony drzew u góry (wiersz) – stąd odrywają się liście.
+    crown: Vec<f32>,
+    pal: [u32; 5],
+    /// Paleta liści rozpięta z trzech kolorów.
+    leaf_pal: [u32; 7],
 }
 
 impl Autumn {
-    /// Dokłada liść na kupkę w kolumnie x.
+    fn new_leaf(&self, rng: &mut Rng, y: Option<f32>) -> Leaf {
+        let cols = self.layer.cols as f32;
+        let x0 = rng.range(-4.0, cols + 4.0);
+        let cy = self.crown.get(x0.clamp(0.0, (cols - 1.0).max(0.0)) as usize).copied().unwrap_or(0.0);
+        Leaf {
+            x0,
+            y: y.unwrap_or(cy - rng.range(0.0, 1.5)),
+            vy: rng.range(1.5, 3.2),
+            amp: rng.range(1.2, 4.5),
+            w: rng.range(0.8, 1.6),
+            ph: rng.range(0.0, 6.3),
+            face: rng.pick(&LEAF_FACE),
+            c: rng.pick(&self.leaf_pal),
+            tumble: rng.chance(0.12),
+        }
+    }
+
+    /// Dokłada liść na kupkę w kolumnie x (tło przyciemnione kolorem liścia).
     fn add_to_pile(&mut self, g: &mut Grid, x: i32, ch: char, c: u32, shade: f32) {
         let xi = x as usize;
         let y = self.layer.rows - 1 - self.pile[xi];
         if let Some(i) = self.layer.idx(x, y) {
-            let bg = self.layer.bg[i].bg;
+            let bg = mix(mix(self.pal[4], self.pal[0], 0.3), c, shade * 0.3);
             self.layer.set_bg(g, i, Cell::new(ch, color::scale(c, shade), bg));
             self.pile[xi] += 1;
         }
@@ -1826,33 +2472,64 @@ impl Autumn {
 }
 
 impl Effect for Autumn {
+    fn colors(&self) -> &'static [ColorSlot] {
+        AUTUMN_SLOTS
+    }
+
+    fn set_colors(&mut self, colors: &[u32]) {
+        set_slots(&mut self.pal, colors);
+    }
+
     fn init(&mut self, g: &mut Grid, cx: &mut Ctx) {
         let (cols, rows) = (g.cols as i32, g.rows as i32);
-        paint_vgrad(g, &[(0.0, 0x0b080e), (0.6, 0x120c10), (1.0, 0x181010)]);
-        self.layer.capture(g);
-        // kupka liści: nierówny limit z szumu, na start do połowy
+        let [bg, l1, l2, l3, crown] = self.pal;
+        self.leaf_pal = [l1, l2, l3, color::scale(mix(l1, l3, 0.5), 0.68), mix(l1, l3, 0.3), color::scale(l2, 0.88), hue_rot(l3, 10.0)];
+        paint_vgrad(g, &shifted([(0.0, 0x0c080c), (0.5, 0x110c10), (1.0, 0x171010)], 0x110c10, bg));
+        // korona drzew u góry: ciemne listowie z przygaszonymi liśćmi
         let seed = (cx.rng.next_u32() & 0xFFFF) as i32;
+        let ch_h = rows as f32 * 0.13;
+        self.crown.clear();
+        for x in 0..cols {
+            let n = fbm(x as f32 * 0.05, 0.5, 3, seed);
+            let bottom = ch_h * (0.3 + 1.3 * smoothstep(0.25, 0.75, n));
+            self.crown.push(bottom);
+            for y in 0..(bottom.round() as i32).min(rows - 1) {
+                // listowie: ciemne, cętkowane kolorami liści, jaśniejsze przy dolnej krawędzi
+                let depth = 1.0 - y as f32 / bottom.max(1.0);
+                let leaf = cx.rng.pick(&self.leaf_pal);
+                let bg = mix(crown, leaf, 0.1 + 0.12 * (1.0 - depth));
+                let c = if cx.rng.chance(0.35 + 0.3 * (1.0 - depth)) {
+                    Cell::new(cx.rng.pick(&['*', '•', '*', '&', '*']), color::scale(leaf, 0.3 + 0.35 * (1.0 - depth)), bg)
+                } else {
+                    Cell::new(' ', bg, bg)
+                };
+                g.set(x, y, c);
+            }
+        }
+        self.layer.capture(g);
+        // kupka liści: nierówny limit z szumu, na start do ~połowy
         self.pile.clear();
         self.pmax.clear();
-        let pile_ch = ['&', '@', '%', '*', '~', ',', '&', '%'];
+        let pile_ch = ['*', '•', '~', NO_LEAF, '*', '&', NO_LEAF, '*'];
         for x in 0..cols {
-            let n = smoothstep(0.3, 0.7, fbm(x as f32 * 0.04, 2.5, 3, seed));
-            let m = ((rows as f32 * (0.03 + 0.08 * n)).round() as i32).max(1).min(rows - 1);
+            let n = ((fbm(x as f32 * 0.03, 2.5, 3, seed + 7) - 0.3) / 0.4).clamp(0.0, 1.0);
+            let m = ((rows as f32 * (0.06 + 0.1 * n)).round() as i32).max(1).min(rows - 1);
             self.pmax.push(m);
             self.pile.push(0);
-            let start = (m as f32 * cx.rng.range(0.4, 0.7)).round() as i32;
+            let start = ((rows as f32 * (0.04 + 0.07 * n)).round() as i32).min(m);
             for k in 0..start {
                 let ch = cx.rng.pick(&pile_ch);
-                let c = cx.rng.pick(&LEAF_PAL);
+                let c = cx.rng.pick(&self.leaf_pal);
                 let shade = 0.35 + 0.35 * (k + 1) as f32 / start as f32;
                 self.add_to_pile(g, x, ch, c, shade);
             }
         }
-        let n = ((cols * rows) as usize / 320).max(3);
+        let n = ((cols * rows) as usize / 120).max(3);
         self.leaves.clear();
         for _ in 0..n {
-            let y = cx.rng.range(-(rows as f32), rows as f32 * 0.9);
-            self.leaves.push(new_leaf(&mut cx.rng, cols as f32, y));
+            let y = cx.rng.range(0.0, rows as f32 * 0.95);
+            let l = self.new_leaf(&mut cx.rng, Some(y));
+            self.leaves.push(l);
         }
     }
 
@@ -1884,10 +2561,9 @@ impl Effect for Autumn {
             let landed = xi >= 0 && xi < cols && yi >= rows - 1 - self.pile[xi as usize];
             if landed || l.y >= rows as f32 {
                 if landed && self.pile[xi as usize] < self.pmax[xi as usize] && cx.rng.chance(0.7) {
-                    self.add_to_pile(g, xi, l.face, l.c, 0.72);
+                    self.add_to_pile(g, xi, l.face, l.c, 0.65);
                 }
-                let y = -cx.rng.range(1.0, 6.0);
-                l = new_leaf(&mut cx.rng, cols as f32, y);
+                l = self.new_leaf(&mut cx.rng, None);
             } else {
                 self.layer.put(g, xi, yi, ch, l.c);
             }
