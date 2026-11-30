@@ -38,7 +38,7 @@ pub fn env_dir(var: &str) -> Option<PathBuf> {
 }
 
 pub fn exe_path() -> PathBuf {
-    std::env::current_exe().unwrap_or_else(|_| PathBuf::from("AsciiTapeta.exe"))
+    std::env::current_exe().unwrap_or_else(|_| PathBuf::from("Glyphwall.exe"))
 }
 
 pub fn exe_dir() -> PathBuf {

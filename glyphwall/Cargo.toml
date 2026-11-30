@@ -1,12 +1,12 @@
 [package]
-name = "ascii_tapeta"
+name = "glyphwall"
 version = "0.1.0"
 edition = "2021"
 description = "Lekka tapeta ASCII dla Windows 10/11"
 build = "build.rs"
 
 [[bin]]
-name = "AsciiTapeta"
+name = "Glyphwall"
 path = "src/main.rs"
 
 [dependencies]

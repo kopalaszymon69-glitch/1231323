@@ -71,7 +71,7 @@ pub fn run() {
     let file_arg = args.iter().find(|a| !a.starts_with("--")).cloned();
 
     // Tylko jedna kopia programu naraz – kolejne przekazują plik pierwszej.
-    let _mutex = unsafe { CreateMutexW(None, true, w!("Local\\AsciiTapeta.SingleInstance")) };
+    let _mutex = unsafe { CreateMutexW(None, true, w!("Local\\Glyphwall.SingleInstance")) };
     if unsafe { GetLastError() } == ERROR_ALREADY_EXISTS {
         forward(file_arg.as_deref());
         return;
@@ -84,7 +84,7 @@ pub fn run() {
 fn message_box(text: &str) {
     let t = wide(text);
     unsafe {
-        MessageBoxW(None, PCWSTR(t.as_ptr()), w!("AsciiTapeta"), MB_OK | MB_ICONINFORMATION);
+        MessageBoxW(None, PCWSTR(t.as_ptr()), w!("Glyphwall"), MB_OK | MB_ICONINFORMATION);
     }
 }
 
@@ -113,7 +113,7 @@ fn pick_file() {
         .encode_utf16()
         .collect();
     let mut buf = vec![0u16; 4096];
-    let title = wide("AsciiTapeta – wybierz obraz, GIF albo plik .txt");
+    let title = wide("Glyphwall – wybierz obraz, GIF albo plik .txt");
     let mut ofn = OPENFILENAMEW {
         lStructSize: std::mem::size_of::<OPENFILENAMEW>() as u32,
         lpstrFilter: PCWSTR(filter.as_ptr()),

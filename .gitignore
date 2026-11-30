@@ -3,5 +3,5 @@ node_modules/
 .DS_Store
 dist/
 __pycache__/
-ascii-tapeta/target/
-!ascii-tapeta/dist/
+glyphwall/target/
+!glyphwall/dist/

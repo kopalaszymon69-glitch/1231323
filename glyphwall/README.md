@@ -1,7 +1,7 @@
-# AsciiTapeta
+# Glyphwall
 
 Lekki program dla Windows 10/11, który zamienia obrazy, GIF-y i pliki tekstowe
-na tapetę z ASCII artu. Jeden plik `AsciiTapeta.exe` (ok. 1 MB), bez instalacji,
+na tapetę z ASCII artu. Jeden plik `Glyphwall.exe` (ok. 1 MB), bez instalacji,
 bez dodatkowych bibliotek.
 
 > **Stan: etap 1 z 4 – tapeta statyczna.** Animacje (etap 2) oraz okno
@@ -14,15 +14,15 @@ bez dodatkowych bibliotek.
 1. Otwórz w przeglądarce stronę repozytorium na GitHubie i zaloguj się.
 2. Przełącz gałąź na **`claude/hopeful-bell-k5zzv1`** (przycisk z nazwą gałęzi
    nad listą plików).
-3. Wejdź kolejno w folder **`ascii-tapeta`** → **`dist`** → kliknij
-   **`AsciiTapeta.exe`**.
+3. Wejdź kolejno w folder **`glyphwall`** → **`dist`** → kliknij
+   **`Glyphwall.exe`**.
 4. Kliknij przycisk **Download raw file** (ikonka strzałki w dół, po prawej).
-5. Utwórz folder, np. `C:\AsciiTapeta`, i przenieś do niego pobrany plik.
-   (Obok `.exe` program zapisze swój plik ustawień `AsciiTapeta.json`).
+5. Utwórz folder, np. `C:\Glyphwall`, i przenieś do niego pobrany plik.
+   (Obok `.exe` program zapisze swój plik ustawień `Glyphwall.json`).
 
 ## 2. Pierwsze uruchomienie
 
-1. Kliknij dwukrotnie `AsciiTapeta.exe`.
+1. Kliknij dwukrotnie `Glyphwall.exe`.
 2. Windows może pokazać niebieskie okno **„System Windows ochronił ten
    komputer”**. To normalne dla programów bez płatnego podpisu cyfrowego.
    Kliknij **Więcej informacji** → **Uruchom mimo to**.
@@ -52,7 +52,7 @@ Kliknij ikonę programu **prawym** przyciskiem myszy:
 | **Wyjście** | zamyka program i **przywraca Twoją poprzednią tapetę** |
 
 **Szybki sposób:** przeciągnij obraz albo plik `.txt` myszką na plik
-`AsciiTapeta.exe` – od razu stanie się tapetą.
+`Glyphwall.exe` – od razu stanie się tapetą.
 
 ### Ile to zużywa?
 
@@ -65,17 +65,17 @@ kliknięcie w menu: **0% CPU**, kilka MB RAM.
 * **Tapeta nie wróciła** (np. po awarii prądu): uruchom program jeszcze raz i
   wybierz **Wyjście** – przywróci kopię. Możesz też w oknie *Uruchom*
   (klawisze **Win + R**) wpisać ścieżkę do programu z dopiskiem `--restore`,
-  np. `C:\AsciiTapeta\AsciiTapeta.exe --restore`.
+  np. `C:\Glyphwall\Glyphwall.exe --restore`.
 * **Dziennik zdarzeń** (przydaje się do zgłaszania błędów):
-  `%LOCALAPPDATA%\AsciiTapeta\AsciiTapeta.log` – wpisz tę ścieżkę w pasek
+  `%LOCALAPPDATA%\Glyphwall\Glyphwall.log` – wpisz tę ścieżkę w pasek
   adresu Eksploratora plików.
 * Jeśli w ustawieniach Windows wybierzesz inną tapetę, program to zauważy i
   nie będzie jej nadpisywał.
 
-## 4. Plik ustawień `AsciiTapeta.json`
+## 4. Plik ustawień `Glyphwall.json`
 
-Leży obok `AsciiTapeta.exe` (a jeśli tam nie można zapisywać, np. w
-`Program Files` – w `%APPDATA%\AsciiTapeta`). Najważniejsze pola:
+Leży obok `Glyphwall.exe` (a jeśli tam nie można zapisywać, np. w
+`Program Files` – w `%APPDATA%\Glyphwall`). Najważniejsze pola:
 
 | Pole | Znaczenie | Przykład |
 |---|---|---|

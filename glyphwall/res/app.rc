@@ -12,12 +12,12 @@ BEGIN
   BEGIN
     BLOCK "041504B0"
     BEGIN
-      VALUE "CompanyName", "AsciiTapeta"
-      VALUE "FileDescription", "AsciiTapeta - lekka tapeta ASCII"
+      VALUE "CompanyName", "Glyphwall"
+      VALUE "FileDescription", "Glyphwall - lekka tapeta ASCII"
       VALUE "FileVersion", "0.1.0"
-      VALUE "InternalName", "AsciiTapeta"
-      VALUE "OriginalFilename", "AsciiTapeta.exe"
-      VALUE "ProductName", "AsciiTapeta"
+      VALUE "InternalName", "Glyphwall"
+      VALUE "OriginalFilename", "Glyphwall.exe"
+      VALUE "ProductName", "Glyphwall"
       VALUE "ProductVersion", "0.1.0"
     END
   END

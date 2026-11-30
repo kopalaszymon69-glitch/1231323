@@ -1,4 +1,4 @@
-//! Ustawienia programu – plik `AsciiTapeta.json` obok pliku .exe.
+//! Ustawienia programu – plik `Glyphwall.json` obok pliku .exe.
 //! Brakujące pola dostają wartości domyślne, więc stary plik zawsze działa.
 
 use crate::color;
@@ -183,7 +183,7 @@ impl Config {
 }
 
 /// Stan programu (nie ustawienia): kopia zapasowa tapety użytkownika.
-/// Trzymany w %LOCALAPPDATA%\AsciiTapeta\state.json.
+/// Trzymany w %LOCALAPPDATA%\Glyphwall\state.json.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct State {
@@ -240,19 +240,19 @@ impl Paths {
     /// `appdata`/`localappdata` – foldery użytkownika (zapas, gdy obok .exe
     /// nie da się zapisywać, np. w Program Files).
     pub fn resolve(exe_dir: PathBuf, appdata: Option<PathBuf>, localappdata: Option<PathBuf>) -> Paths {
-        let local = exe_dir.join("AsciiTapeta.json");
+        let local = exe_dir.join("Glyphwall.json");
         let config = if dir_writable(&exe_dir) {
             local
         } else if let Some(a) = appdata {
-            let d = a.join("AsciiTapeta");
+            let d = a.join("Glyphwall");
             let _ = std::fs::create_dir_all(&d);
-            d.join("AsciiTapeta.json")
+            d.join("Glyphwall.json")
         } else {
             local
         };
-        let data_dir = localappdata.map(|l| l.join("AsciiTapeta")).unwrap_or_else(|| exe_dir.join("AsciiTapeta_dane"));
+        let data_dir = localappdata.map(|l| l.join("Glyphwall")).unwrap_or_else(|| exe_dir.join("Glyphwall_dane"));
         let _ = std::fs::create_dir_all(&data_dir);
-        let log = data_dir.join("AsciiTapeta.log");
+        let log = data_dir.join("Glyphwall.log");
         let state = data_dir.join("state.json");
         Paths { exe_dir, config, data_dir, state, log }
     }

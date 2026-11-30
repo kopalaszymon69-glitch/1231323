@@ -15,20 +15,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "57b212daf2e827b1ccdd778b7eb48ba433e58cb0e4f27b43cd6b7a608425a014"
 
 [[package]]
-name = "ascii_tapeta"
-version = "0.1.0"
-dependencies = [
- "embed-resource",
- "fontdue",
- "gif",
- "png",
- "serde",
- "serde_json",
- "windows",
- "zune-jpeg",
-]
-
-[[package]]
 name = "bitflags"
 version = "2.13.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -144,6 +130,20 @@ checksum = "ee8cfcc411d9adbbaba82fb72661cc1bcca13e8bba98b364e62b2dba8f960159"
 dependencies = [
  "color_quant",
  "weezl",
+]
+
+[[package]]
+name = "glyphwall"
+version = "0.1.0"
+dependencies = [
+ "embed-resource",
+ "fontdue",
+ "gif",
+ "png",
+ "serde",
+ "serde_json",
+ "windows",
+ "zune-jpeg",
 ]
 
 [[package]]

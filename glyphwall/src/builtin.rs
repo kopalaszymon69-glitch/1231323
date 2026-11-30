@@ -8,7 +8,7 @@ pub struct BuiltinInfo {
     pub name: &'static str,
 }
 
-pub const BUILTINS: &[BuiltinInfo] = &[BuiltinInfo { id: "welcome", name: "Ekran powitalny" }];
+pub const BUILTINS: &[BuiltinInfo] = &[BuiltinInfo { id: "welcome", name: "Glyphwall (ekran powitalny)" }];
 
 pub fn name_of(id: &str) -> &'static str {
     BUILTINS.iter().find(|b| b.id == id).map(|b| b.name).unwrap_or("Ekran powitalny")
@@ -28,7 +28,7 @@ fn hash(x: u32, y: u32) -> u32 {
 }
 
 /// Minimalistyczny ekran powitalny: ciemne tło z delikatną siatką kropek,
-/// nazwa programu, cienka linia i jedna dyskretna podpowiedź.
+/// nazwa programu z zielonym kursorem i cienka linia.
 fn welcome(cols: usize, rows: usize) -> Grid {
     let bg = 0x0C0E10;
     let mut g = Grid::new(cols, rows, Cell::new(' ', 0x000000, bg));
@@ -39,26 +39,20 @@ fn welcome(cols: usize, rows: usize) -> Grid {
             g.set(x as i32, y as i32, Cell::new('·', c, bg));
         }
     }
-    let title = "a s c i i   t a p e t a";
-    let hint = "prawy przycisk myszy na ikonie w zasobniku  →  wczytaj obraz";
+    let title = "g l y p h w a l l";
     let tw = title.chars().count() as i32 + 2;
-    let cy = rows as i32 / 2 - 2;
-    let clear = |g: &mut Grid, y: i32, w: i32| {
-        let x0 = (cols as i32 - w) / 2 - 3;
-        for x in x0..x0 + w + 6 {
+    let tx = (cols as i32 - tw) / 2;
+    let cy = rows as i32 / 2 - 1;
+    // Wolne miejsce wokół napisu (bez kropek).
+    for y in cy - 1..cy + 3 {
+        for x in tx - 3..tx + tw + 3 {
             g.set(x, y, Cell::new(' ', 0, bg));
         }
-    };
-    for (dy, w) in [(0, tw), (1, tw), (2, tw), (3, hint.chars().count() as i32), (4, hint.chars().count() as i32)] {
-        clear(&mut g, cy + dy, w);
     }
-    let tx = (cols as i32 - tw) / 2;
     g.put_str(tx, cy, title, 0xE6E8EA, bg);
     g.set(tx + tw - 1, cy, Cell::new('_', 0x33FF66, bg));
     let line: String = std::iter::repeat('─').take(tw as usize).collect();
     g.put_str(tx, cy + 1, &line, 0x2A2F34, bg);
-    let hx = (cols as i32 - hint.chars().count() as i32) / 2;
-    g.put_str(hx, cy + 3, hint, 0x5C636A, bg);
     g
 }
 

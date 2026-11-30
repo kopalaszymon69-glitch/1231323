@@ -33,7 +33,7 @@ impl Tray {
         nid.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
         nid.uCallbackMessage = WM_TRAY;
         nid.hIcon = self.icon;
-        copy_to_buf(&mut nid.szTip, "AsciiTapeta – kliknij prawym przyciskiem");
+        copy_to_buf(&mut nid.szTip, "Glyphwall");
         nid
     }
 

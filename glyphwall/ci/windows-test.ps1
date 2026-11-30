@@ -6,8 +6,8 @@ Remove-Item -Recurse -Force $out -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force $out | Out-Null
 $work = "$env:RUNNER_TEMP\asciitapeta"
 New-Item -ItemType Directory -Force $work | Out-Null
-Copy-Item "$root\dist\AsciiTapeta.exe" $work
-$exe = "$work\AsciiTapeta.exe"
+Copy-Item "$root\dist\Glyphwall.exe" $work
+$exe = "$work\Glyphwall.exe"
 $results = "$out\wyniki.txt"
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 
@@ -25,7 +25,7 @@ function Shot($name) {
 }
 function Wall { (Get-ItemProperty 'HKCU:\Control Panel\Desktop').WallPaper }
 function Measure-App($label, $seconds) {
-  $p = Get-Process AsciiTapeta -ErrorAction SilentlyContinue | Select-Object -First 1
+  $p = Get-Process Glyphwall -ErrorAction SilentlyContinue | Select-Object -First 1
   if (-not $p) { Log "$label : proces nie działa"; return }
   $c0 = $p.TotalProcessorTime.TotalMilliseconds
   Start-Sleep $seconds
@@ -35,7 +35,7 @@ function Measure-App($label, $seconds) {
   $cpu = [math]::Round(($c1 - $c0) / ($seconds * 1000) / $cores * 100, 3)
   $ws = [math]::Round($p.WorkingSet64 / 1MB, 1)
   $priv = [math]::Round($p.PrivateMemorySize64 / 1MB, 1)
-  $pws = (Get-Counter "\Process(AsciiTapeta)\Working Set - Private" -ErrorAction SilentlyContinue).CounterSamples[0].CookedValue
+  $pws = (Get-Counter "\Process(Glyphwall)\Working Set - Private" -ErrorAction SilentlyContinue).CounterSamples[0].CookedValue
   $pwsMb = [math]::Round($pws / 1MB, 1)
   Log ("{0}: CPU {1}% (z {2} rdzeni, {3}s), RAM (Menedżer zadań) {4} MB, zestaw roboczy {5} MB, prywatne {6} MB" -f $label, $cpu, $cores, $seconds, $pwsMb, $ws, $priv)
   "::notice title=$label::CPU $cpu%, RAM $pwsMb MB (prywatny zestaw roboczy)" | Write-Output
@@ -76,7 +76,7 @@ public static class W {
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
 }
 "@
-$h = [W]::FindWindow("AsciiTapetaMain", [NullString]::Value)
+$h = [W]::FindWindow("GlyphwallMain", [NullString]::Value)
 Log "Okno programu znalezione: $($h -ne [IntPtr]::Zero)"
 $sb = [System.Windows.Forms.SystemInformation]::VirtualScreen
 [W]::SetCursorPos($sb.Width - 300, $sb.Height - 60) | Out-Null
@@ -98,16 +98,16 @@ Shot "7_wybor_pliku"
 Start-Sleep 8
 Log "Tapeta po wyborze pliku w oknie: $(Wall)"
 Shot "8_po_wyborze"
-Log "Ostatnie pliki w ustawieniach: $((Get-Content "$work\AsciiTapeta.json" | ConvertFrom-Json).recent_files -join ' | ')"
+Log "Ostatnie pliki w ustawieniach: $((Get-Content "$work\Glyphwall.json" | ConvertFrom-Json).recent_files -join ' | ')"
 
 Start-Process $exe -ArgumentList "--exit" -Wait
 Start-Sleep 8
-Log "Proces po wyjściu działa: $([bool](Get-Process AsciiTapeta -ErrorAction SilentlyContinue))"
+Log "Proces po wyjściu działa: $([bool](Get-Process Glyphwall -ErrorAction SilentlyContinue))"
 Log "Tapeta po wyjściu: $(Wall)"
 Shot "4_po_wyjsciu"
 
 $cfg = Get-ChildItem $work -Filter *.json | Select-Object -First 1
-if ($cfg) { Copy-Item $cfg.FullName "$out\AsciiTapeta.json" }
-$log = "$env:LOCALAPPDATA\AsciiTapeta\AsciiTapeta.log"
-if (Test-Path $log) { Copy-Item $log "$out\AsciiTapeta.log" }
+if ($cfg) { Copy-Item $cfg.FullName "$out\Glyphwall.json" }
+$log = "$env:LOCALAPPDATA\Glyphwall\Glyphwall.log"
+if (Test-Path $log) { Copy-Item $log "$out\Glyphwall.log" }
 Get-Content $results | ForEach-Object { "::notice::$_" }

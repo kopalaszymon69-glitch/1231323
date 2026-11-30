@@ -18,7 +18,7 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
-pub const CLASS_NAME: PCWSTR = w!("AsciiTapetaMain");
+pub const CLASS_NAME: PCWSTR = w!("GlyphwallMain");
 pub const COPY_OPEN_FILE: usize = 1;
 pub const COPY_PING: usize = 2;
 pub const COPY_EXIT: usize = 3;
@@ -161,7 +161,7 @@ impl App {
             }
             Cmd::Exit => self.exit(),
             Cmd::OpenFile(p) => self.open_file(&p),
-            Cmd::Ping => self.balloon("AsciiTapeta już działa", "Ikona programu jest w zasobniku obok zegara (czasem pod strzałką ^).", false),
+            Cmd::Ping => self.balloon("Glyphwall już działa", "Ikona programu jest w zasobniku obok zegara (czasem pod strzałką ^).", false),
         }
     }
 
@@ -248,7 +248,7 @@ impl App {
             Source::Builtin { id } => builtin::name_of(id).to_string(),
             Source::File { path } => Path::new(path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
         };
-        self.tray.set_tip(&format!("AsciiTapeta – {name}"));
+        self.tray.set_tip(&format!("Glyphwall – {name}"));
     }
 
     fn apply_static(&mut self) -> Result<Vec<String>, String> {
@@ -342,7 +342,7 @@ impl App {
                         self.static_active = false;
                         self.balloon(
                             "Tapeta zmieniona w ustawieniach Windows",
-                            "AsciiTapeta nie będzie jej nadpisywać. Aby wrócić do ASCII, wybierz tapetę z menu.",
+                            "Glyphwall nie będzie jej nadpisywać. Aby wrócić do ASCII, wybierz tapetę z menu.",
                             false,
                         );
                     }
@@ -499,7 +499,7 @@ pub fn run(paths: Paths, file_arg: Option<String>) {
         let hwnd = match CreateWindowExW(
             WS_EX_TOOLWINDOW,
             CLASS_NAME,
-            w!("AsciiTapeta"),
+            w!("Glyphwall"),
             WS_POPUP,
             0,
             0,
@@ -547,7 +547,7 @@ pub fn run(paths: Paths, file_arg: Option<String>) {
                 a.balloon("Błąd w pliku ustawień", &e, true);
             } else if first_run {
                 a.balloon(
-                    "AsciiTapeta działa",
+                    "Glyphwall działa",
                     "Kliknij PRAWYM przyciskiem myszy ikonę programu w zasobniku (obok zegara), aby wybrać obraz.",
                     false,
                 );
