@@ -1,17 +1,17 @@
 System: Microsoft Windows Server 2025 Datacenter 10.0.26100.0
 Ekran: {X=0,Y=0,Width=1024,Height=768}
 Tapeta przed: C:\Windows\web\wallpaper\Windows\img0.jpg
-Ekran powitalny (animowany kursor): CPU 0% całego procesora (0% jednego rdzenia, 4 rdzenie), RAM 1.7 MB (prywatne 3.4 MB)
-Tapeta 'matrix': CPU 0.86% całego procesora (3.44% jednego rdzenia, 4 rdzenie), RAM 1.5 MB (prywatne 3.5 MB)
-Tapeta 'radar': CPU 0.05% całego procesora (0.21% jednego rdzenia, 4 rdzenie), RAM 1.6 MB (prywatne 3.6 MB)
-Tapeta 'synthwave': CPU 0.05% całego procesora (0.21% jednego rdzenia, 4 rdzenie), RAM 1.6 MB (prywatne 3.4 MB)
-Pulpit zasłonięty oknem (powinna być pauza): CPU 0.03% całego procesora (0.1% jednego rdzenia, 4 rdzenie), RAM 1.6 MB (prywatne 3.3 MB)
-Po odsłonięciu pulpitu: CPU 0.12% całego procesora (0.47% jednego rdzenia, 4 rdzenie), RAM 1.7 MB (prywatne 3.3 MB)
-Zdjęcie + deszcz znaków: CPU 0.39% całego procesora (1.56% jednego rdzenia, 4 rdzenie), RAM 1.4 MB (prywatne 3.3 MB)
-Animowany GIF: CPU 0.13% całego procesora (0.52% jednego rdzenia, 4 rdzenie), RAM 1.6 MB (prywatne 3.7 MB)
-[1796062996] Przyciski: widoczne 243x36 Prev=789,692 Next=903,692 Pause=938,692 Colors=967,692 Menu=996,692
+Ekran powitalny (animowany kursor): CPU 0.02% całego procesora (0.08% jednego rdzenia, 4 rdzenie), RAM 1.5 MB (prywatne 3.3 MB)
+Tapeta 'matrix': CPU 0.57% całego procesora (2.29% jednego rdzenia, 4 rdzenie), RAM 1.5 MB (prywatne 3.5 MB)
+Tapeta 'radar': CPU 0.26% całego procesora (1.04% jednego rdzenia, 4 rdzenie), RAM 1.6 MB (prywatne 3.5 MB)
+Tapeta 'synthwave': CPU 0.16% całego procesora (0.62% jednego rdzenia, 4 rdzenie), RAM 1.6 MB (prywatne 3.5 MB)
+Pulpit zasłonięty oknem (powinna być pauza): CPU 0% całego procesora (0% jednego rdzenia, 4 rdzenie), RAM 1.6 MB (prywatne 3.4 MB)
+Po odsłonięciu pulpitu: CPU 0% całego procesora (0% jednego rdzenia, 4 rdzenie), RAM 1.7 MB (prywatne 3.4 MB)
+Zdjęcie + deszcz znaków: CPU 0.65% całego procesora (2.6% jednego rdzenia, 4 rdzenie), RAM 1.4 MB (prywatne 3.4 MB)
+Animowany GIF: CPU 0% całego procesora (0% jednego rdzenia, 4 rdzenie), RAM 1.6 MB (prywatne 3.7 MB)
+[1796063483] Przyciski: widoczne 243x36 Prev=789,692 Next=903,692 Pause=938,692 Colors=967,692 Menu=996,692
 Tapeta po 2× Następna: red_alert
 Tapeta w trybie statycznym: C:\Users\runneradmin\AppData\Roaming\Microsoft\Windows\Themes\TranscodedWallpaper
-Tryb statyczny: CPU 0% całego procesora (0% jednego rdzenia, 4 rdzenie), RAM 0.6 MB (prywatne 2.6 MB)
+Tryb statyczny: CPU 0% całego procesora (0% jednego rdzenia, 4 rdzenie), RAM 0.7 MB (prywatne 2.7 MB)
 Proces po wyjściu działa: False
 Tapeta po wyjściu: C:\Windows\web\wallpaper\Windows\img0.jpg
