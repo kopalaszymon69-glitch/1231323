@@ -76,11 +76,25 @@ fn url_encode(s: &str) -> String {
 
 /// Pogoda dla miasta (nazwa po polsku albo angielsku, np. "Warszawa").
 pub fn fetch(city: &str) -> Result<Weather, String> {
-    let g = http_get("geocoding-api.open-meteo.com", &format!("/v1/search?name={}&count=1&language=en&format=json", url_encode(city.trim())))?;
-    let g: serde_json::Value = serde_json::from_str(&g).map_err(|e| e.to_string())?;
-    let r = g["results"].get(0).ok_or_else(|| format!("city \"{}\" not found", city.trim()))?;
-    let (lat, lon) = (r["latitude"].as_f64().ok_or("bad location")?, r["longitude"].as_f64().ok_or("bad location")?);
-    let place = r["name"].as_str().unwrap_or(city).to_string();
+    // Szukamy po angielsku i po polsku, a wybieramy miasto z największą
+    // liczbą mieszkańców (np. "Warszawa" po angielsku trafia na dzielnicę w USA).
+    let mut best: Option<(bool, u64, f64, f64, String)> = None;
+    for lang in ["en", "pl"] {
+        let Ok(g) = http_get("geocoding-api.open-meteo.com", &format!("/v1/search?name={}&count=10&language={lang}&format=json", url_encode(city.trim()))) else {
+            continue;
+        };
+        let Ok(g) = serde_json::from_str::<serde_json::Value>(&g) else { continue };
+        for r in g["results"].as_array().into_iter().flatten() {
+            let (Some(lat), Some(lon)) = (r["latitude"].as_f64(), r["longitude"].as_f64()) else { continue };
+            let town = r["feature_code"].as_str().is_some_and(|f| f.starts_with("PPL"));
+            let pop = r["population"].as_u64().unwrap_or(0);
+            let name = r["name"].as_str().unwrap_or(city).to_string();
+            if best.as_ref().is_none_or(|b| (town, pop) > (b.0, b.1)) {
+                best = Some((town, pop, lat, lon, name));
+            }
+        }
+    }
+    let (_, _, lat, lon, place) = best.ok_or_else(|| format!("city \"{}\" not found", city.trim()))?;
     let f = http_get("api.open-meteo.com", &format!("/v1/forecast?latitude={lat:.4}&longitude={lon:.4}&current=temperature_2m,weather_code"))?;
     let f: serde_json::Value = serde_json::from_str(&f).map_err(|e| e.to_string())?;
     let cur = &f["current"];
