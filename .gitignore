@@ -1,7 +1,4 @@
-node_modules/
-*.log
-.DS_Store
-dist/
-__pycache__/
 glyphwall/target/
-!glyphwall/dist/
+*.log
+!glyphwall/ci-results/*.log
+.DS_Store
