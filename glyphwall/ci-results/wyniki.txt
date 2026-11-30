@@ -1,12 +1,12 @@
 System: Microsoft Windows Server 2025 Datacenter 10.0.26100.0
 Ekran: {X=0,Y=0,Width=1024,Height=768}
 Tapeta przed: C:\Windows\web\wallpaper\Windows\img0.jpg
-Ekran powitalny (animowany kursor): CPU 0.02% całego procesora (0.08% jednego rdzenia, 4 rdzenie), RAM 1.4 MB (prywatne 3.2 MB)
-Tapeta 'matrix': CPU 0.05% całego procesora (0.21% jednego rdzenia, 4 rdzenie), RAM 1.2 MB (prywatne 3.2 MB)
-Pulpit zasłonięty oknem (powinna być pauza): CPU 0.03% całego procesora (0.1% jednego rdzenia, 4 rdzenie), RAM 1.2 MB (prywatne 3.1 MB)
-Po odsłonięciu pulpitu: CPU 0% całego procesora (0% jednego rdzenia, 4 rdzenie), RAM 1.3 MB (prywatne 3.1 MB)
-Zdjęcie + deszcz znaków: CPU 0.23% całego procesora (0.94% jednego rdzenia, 4 rdzenie), RAM 1.4 MB (prywatne 3.3 MB)
-Animowany GIF: CPU 0.03% całego procesora (0.1% jednego rdzenia, 4 rdzenie), RAM 1.2 MB (prywatne 3.7 MB)
+Ekran powitalny (animowany kursor): CPU 0% całego procesora (0% jednego rdzenia, 4 rdzenie), RAM 1.4 MB (prywatne 3.2 MB)
+Tapeta 'matrix': CPU 0.03% całego procesora (0.1% jednego rdzenia, 4 rdzenie), RAM 1.3 MB (prywatne 3.3 MB)
+Pulpit zasłonięty oknem (powinna być pauza): CPU 0% całego procesora (0% jednego rdzenia, 4 rdzenie), RAM 1.3 MB (prywatne 3.2 MB)
+Po odsłonięciu pulpitu: CPU 0% całego procesora (0% jednego rdzenia, 4 rdzenie), RAM 1.4 MB (prywatne 3.2 MB)
+Zdjęcie + deszcz znaków: CPU 0.05% całego procesora (0.21% jednego rdzenia, 4 rdzenie), RAM 1.4 MB (prywatne 3.2 MB)
+Animowany GIF: CPU 0.08% całego procesora (0.31% jednego rdzenia, 4 rdzenie), RAM 1.2 MB (prywatne 3.7 MB)
 Tapeta w trybie statycznym: C:\Users\runneradmin\AppData\Roaming\Microsoft\Windows\Themes\TranscodedWallpaper
 Tryb statyczny: CPU 0% całego procesora (0% jednego rdzenia, 4 rdzenie), RAM 0.1 MB (prywatne 2.5 MB)
 Proces po wyjściu działa: False
