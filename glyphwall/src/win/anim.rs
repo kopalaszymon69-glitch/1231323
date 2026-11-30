@@ -26,6 +26,9 @@ pub const SURFACE_CLASS: PCWSTR = w!("GlyphwallSurface");
 const BAND: usize = 8;
 /// Przerwa (w komórkach), poniżej której sąsiednie zmiany rysujemy razem.
 const GAP: usize = 6;
+/// Koszt jednego wywołania rysowania wyrażony w pikselach (zmierzony na
+/// Windows: ok. 10 µs na wywołanie ≈ 4000 pikseli rysowania).
+const CALL_COST: usize = 4000;
 
 /// Odcinki zmienionych komórek w wierszu (sklejone, gdy przerwa ≤ GAP).
 /// Zwraca liczbę komórek objętych odcinkami.
@@ -64,7 +67,7 @@ pub struct Surface {
     h: i32,
     margin: u32,
     buf: Vec<u32>,
-    runs: Vec<(usize, usize)>,
+    runs: Vec<(usize, usize, usize)>,
     /// Monitor zasłonięty innym oknem (zmaksymalizowanym itp.).
     pub covered: bool,
 }
@@ -123,48 +126,56 @@ impl Surface {
 
     /// Wysyła na ekran tylko zmienione komórki. Zwraca liczbę wywołań rysowania.
     ///
-    /// Wiersze z rozrzuconymi zmianami (deszcz, gwiazdy) są rysowane krótkimi
-    /// odcinkami; wiersze zmienione prawie w całości (plazma) – pasami po kilka
-    /// wierszy naraz.
+    /// Kolejne zmienione wiersze (do BAND) tworzą pas. Dla każdego pasa
+    /// liczymy koszt dwóch sposobów i wybieramy tańszy:
+    /// A) jeden prostokąt obejmujący wszystkie zmiany pasa,
+    /// B) krótkie odcinki w każdym wierszu osobno.
+    /// Koszt = liczba pikseli + CALL_COST × liczba wywołań rysowania.
     fn present(&mut self, hdc: HDC) -> usize {
         let (rows, cols) = (self.runner.grid.rows, self.runner.grid.cols);
+        let (cw, ch) = (self.atlas.cw, self.atlas.ch);
+        let cell_px = cw * ch;
         let mut runs = std::mem::take(&mut self.runs);
+        let mut tmp: Vec<(usize, usize)> = Vec::new();
         let mut calls = 0;
         let mut r = 0;
         while r < rows {
-            let changed = row_runs(self.runner.grid.row(r), self.shown.row(r), &mut runs);
-            if runs.is_empty() {
+            row_runs(self.runner.grid.row(r), self.shown.row(r), &mut tmp);
+            if tmp.is_empty() {
                 r += 1;
                 continue;
             }
-            if changed * 2 >= cols {
-                // Gęsto: pas kilku kolejnych gęstych wierszy.
-                let (mut c0, mut c1) = (runs[0].0, runs[runs.len() - 1].1);
-                let mut r1 = r + 1;
-                while r1 < rows && r1 - r < BAND {
-                    let ch = row_runs(self.runner.grid.row(r1), self.shown.row(r1), &mut runs);
-                    if runs.is_empty() || ch * 2 < cols {
-                        break;
-                    }
-                    c0 = c0.min(runs[0].0);
-                    c1 = c1.max(runs[runs.len() - 1].1);
-                    r1 += 1;
+            // Pas: kolejne wiersze ze zmianami.
+            runs.clear();
+            runs.extend(tmp.iter().map(|&(a, b)| (r, a, b)));
+            let mut r1 = r + 1;
+            while r1 < rows && r1 - r < BAND {
+                row_runs(self.runner.grid.row(r1), self.shown.row(r1), &mut tmp);
+                if tmp.is_empty() {
+                    break;
                 }
+                runs.extend(tmp.iter().map(|&(a, b)| (r1, a, b)));
+                r1 += 1;
+            }
+            let c0 = runs.iter().map(|x| x.1).min().unwrap_or(0);
+            let c1 = runs.iter().map(|x| x.2).max().unwrap_or(0);
+            let cost_a = (r1 - r) * (c1 - c0 + 1) * cell_px + CALL_COST;
+            let cost_b: usize = runs.iter().map(|x| (x.2 - x.1 + 1) * cell_px + CALL_COST).sum();
+            if cost_a <= cost_b {
                 self.draw_band(hdc, r, r1, c0, c1, false);
                 calls += 1;
-                self.shown.cells[r * cols..r1 * cols].copy_from_slice(&self.runner.grid.cells[r * cols..r1 * cols]);
-                r = r1;
             } else {
                 for i in 0..runs.len() {
-                    let (a, b) = runs[i];
-                    self.draw_band(hdc, r, r + 1, a, b, false);
+                    let (rr, a, b) = runs[i];
+                    self.draw_band(hdc, rr, rr + 1, a, b, false);
                     calls += 1;
                 }
-                self.shown.cells[r * cols..(r + 1) * cols].copy_from_slice(&self.runner.grid.cells[r * cols..(r + 1) * cols]);
-                r += 1;
             }
+            self.shown.cells[r * cols..r1 * cols].copy_from_slice(&self.runner.grid.cells[r * cols..r1 * cols]);
+            r = r1;
         }
         self.runs = runs;
+        let _ = cols;
         calls
     }
 
