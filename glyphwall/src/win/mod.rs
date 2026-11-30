@@ -80,8 +80,12 @@ pub fn run() {
     // kopia sama się zamyka i nowa zajmuje jej miejsce.
     let mut _mutex = unsafe { CreateMutexW(None, true, w!("Local\\Glyphwall.SingleInstance")) };
     if unsafe { GetLastError() } == ERROR_ALREADY_EXISTS {
-        if file_arg.is_some() || !hand_over() {
+        if file_arg.is_some() {
             forward(file_arg.as_deref());
+            return;
+        }
+        if !hand_over() {
+            // Ten sam program już działa (dostał "ping" i pokazał dymek).
             return;
         }
         log("Przejęcie od poprzedniej wersji programu");
