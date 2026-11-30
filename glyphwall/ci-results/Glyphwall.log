@@ -1,97 +1,97 @@
-[1796064988] Start, wersja 0.1.0
-[1796064988] Pulpit: układ Windows 11 24H2+ (Progman)
-[1796064988] Drzewo pulpitu (Raised): [SHELLDLL_DefView ex=0x80000 vis=true] [GlyphwallSurface ex=0x8080000 vis=true] [WorkerW ex=0x0 vis=true] rodzic ex=0x200080
-[1796064988] Animacja: monitor 1 (\\?\DISPLAY#MSH062E#5&1a097cd8&0&UID5527112#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}) 1024x768 siatka 128x45 komórka 8x17 Raised
-[1796064988] Animacja: start (12 FPS)
-[1796064988] Tapeta ustawiona w 29 ms (Animated)
-[1796064988] Przyciski: widoczne 264x26 Prev=765,699 Next=937,699 Pause=961,699 Colors=982,699 Menu=1003,699
-[1796065018] Polecenie: Exit
-[1796065018] Animacja: pauza Flags { manual: false, locked: false, display_off: false, battery: false, fullscreen: false }
-[1796065018] Koniec
-[1796065022] Start, wersja 0.1.0
-[1796065022] Pulpit: układ Windows 11 24H2+ (Progman)
-[1796065022] Drzewo pulpitu (Raised): [SHELLDLL_DefView ex=0x80000 vis=true] [GlyphwallSurface ex=0x8080000 vis=true] [WorkerW ex=0x0 vis=true] rodzic ex=0x200080
-[1796065022] Animacja: monitor 1 (\\?\DISPLAY#MSH062E#5&1a097cd8&0&UID5527112#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}) 1024x768 siatka 128x45 komórka 8x17 Raised
-[1796065022] Animacja: start (12 FPS)
-[1796065022] Tapeta ustawiona w 9 ms (Animated)
-[1796065022] Przyciski: widoczne 180x26 Prev=849,699 Next=937,699 Pause=961,699 Colors=982,699 Menu=1003,699
-[1796065050] Polecenie: Exit
-[1796065050] Animacja: pauza Flags { manual: false, locked: false, display_off: false, battery: false, fullscreen: false }
-[1796065050] Koniec
-[1796065054] Start, wersja 0.1.0
-[1796065054] Pulpit: układ Windows 11 24H2+ (Progman)
-[1796065054] Drzewo pulpitu (Raised): [SHELLDLL_DefView ex=0x80000 vis=true] [GlyphwallSurface ex=0x8080000 vis=true] [WorkerW ex=0x0 vis=true] rodzic ex=0x200080
-[1796065054] Animacja: monitor 1 (\\?\DISPLAY#MSH062E#5&1a097cd8&0&UID5527112#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}) 1024x768 siatka 128x45 komórka 8x17 Raised
-[1796065054] Animacja: start (12 FPS)
-[1796065054] Tapeta ustawiona w 7 ms (Animated)
-[1796065054] Przyciski: widoczne 180x26 Prev=849,699 Next=937,699 Pause=961,699 Colors=982,699 Menu=1003,699
-[1796065082] Polecenie: Exit
-[1796065082] Animacja: pauza Flags { manual: false, locked: false, display_off: false, battery: false, fullscreen: false }
-[1796065082] Koniec
-[1796065086] Start, wersja 0.1.0
-[1796065086] Pulpit: układ Windows 11 24H2+ (Progman)
-[1796065086] Drzewo pulpitu (Raised): [SHELLDLL_DefView ex=0x80000 vis=true] [GlyphwallSurface ex=0x8080000 vis=true] [WorkerW ex=0x0 vis=true] rodzic ex=0x200080
-[1796065086] Animacja: monitor 1 (\\?\DISPLAY#MSH062E#5&1a097cd8&0&UID5527112#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}) 1024x768 siatka 128x45 komórka 8x17 Raised
-[1796065086] Animacja: start (12 FPS)
-[1796065086] Tapeta ustawiona w 9 ms (Animated)
-[1796065086] Przyciski: widoczne 180x26 Prev=849,699 Next=937,699 Pause=961,699 Colors=982,699 Menu=1003,699
-[1796065114] Animacja: pauza Flags { manual: false, locked: false, display_off: false, battery: false, fullscreen: false }
-[1796065135] Animacja: start (12 FPS)
-[1796065150] Polecenie: Exit
-[1796065150] Animacja: pauza Flags { manual: false, locked: false, display_off: false, battery: false, fullscreen: false }
-[1796065150] Koniec
-[1796065154] Start, wersja 0.1.0
-[1796065154] Pulpit: układ Windows 11 24H2+ (Progman)
-[1796065154] Drzewo pulpitu (Raised): [SHELLDLL_DefView ex=0x80000 vis=true] [GlyphwallSurface ex=0x8080000 vis=true] [WorkerW ex=0x0 vis=true] rodzic ex=0x200080
-[1796065154] Animacja: monitor 1 (\\?\DISPLAY#MSH062E#5&1a097cd8&0&UID5527112#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}) 1024x768 siatka 128x45 komórka 8x17 Raised
-[1796065154] Animacja: start (12 FPS)
-[1796065154] Tapeta ustawiona w 10 ms (Animated)
-[1796065154] Przyciski: widoczne 192x26 Prev=837,699 Next=937,699 Pause=961,699 Colors=982,699 Menu=1003,699
-[1796065180] Polecenie: Exit
-[1796065180] Animacja: pauza Flags { manual: false, locked: false, display_off: false, battery: false, fullscreen: false }
-[1796065180] Koniec
-[1796065184] Start, wersja 0.1.0
-[1796065184] Pulpit: układ Windows 11 24H2+ (Progman)
-[1796065184] Drzewo pulpitu (Raised): [SHELLDLL_DefView ex=0x80000 vis=true] [GlyphwallSurface ex=0x8080000 vis=true] [WorkerW ex=0x0 vis=true] rodzic ex=0x200080
-[1796065184] Animacja: monitor 1 (\\?\DISPLAY#MSH062E#5&1a097cd8&0&UID5527112#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}) 1024x768 siatka 128x45 komórka 8x17 Raised
-[1796065184] Animacja: start (12 FPS)
-[1796065184] Tapeta ustawiona w 12 ms (Animated)
-[1796065184] Przyciski: widoczne 180x26 Prev=849,699 Next=937,699 Pause=961,699 Colors=982,699 Menu=1003,699
-[1796065210] Polecenie: Exit
-[1796065210] Animacja: pauza Flags { manual: false, locked: false, display_off: false, battery: false, fullscreen: false }
-[1796065210] Koniec
-[1796065214] Start, wersja 0.1.0
-[1796065214] Pulpit: układ Windows 11 24H2+ (Progman)
-[1796065214] Drzewo pulpitu (Raised): [SHELLDLL_DefView ex=0x80000 vis=true] [GlyphwallSurface ex=0x8080000 vis=true] [WorkerW ex=0x0 vis=true] rodzic ex=0x200080
-[1796065214] Animacja: monitor 1 (\\?\DISPLAY#MSH062E#5&1a097cd8&0&UID5527112#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}) 1024x768 siatka 128x45 komórka 8x17 Raised
-[1796065214] Animacja: start (12 FPS)
-[1796065214] Tapeta ustawiona w 7 ms (Animated)
-[1796065214] Przyciski: widoczne 180x26 Prev=849,699 Next=937,699 Pause=961,699 Colors=982,699 Menu=1003,699
-[1796065223] Polecenie: Next(1)
-[1796065223] Animacja: pauza Flags { manual: false, locked: false, display_off: false, battery: false, fullscreen: false }
-[1796065223] Pulpit: układ Windows 11 24H2+ (Progman)
-[1796065223] Drzewo pulpitu (Raised): [GlyphwallButtons ex=0x8080000 vis=true] [SHELLDLL_DefView ex=0x80000 vis=true] [GlyphwallSurface ex=0x8080000 vis=true] [WorkerW ex=0x0 vis=true] rodzic ex=0x200080
-[1796065223] Animacja: monitor 1 (\\?\DISPLAY#MSH062E#5&1a097cd8&0&UID5527112#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}) 1024x768 siatka 128x45 komórka 8x17 Raised
-[1796065223] Animacja: start (12 FPS)
-[1796065223] Tapeta ustawiona w 5 ms (Animated)
-[1796065223] Przyciski: widoczne 206x26 Prev=823,699 Next=937,699 Pause=961,699 Colors=982,699 Menu=1003,699
-[1796065227] Polecenie: Next(1)
-[1796065227] Animacja: pauza Flags { manual: false, locked: false, display_off: false, battery: false, fullscreen: false }
-[1796065227] Pulpit: układ Windows 11 24H2+ (Progman)
-[1796065227] Drzewo pulpitu (Raised): [GlyphwallButtons ex=0x8080000 vis=true] [SHELLDLL_DefView ex=0x80000 vis=true] [GlyphwallSurface ex=0x8080000 vis=true] [WorkerW ex=0x0 vis=true] rodzic ex=0x200080
-[1796065227] Animacja: monitor 1 (\\?\DISPLAY#MSH062E#5&1a097cd8&0&UID5527112#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}) 1024x768 siatka 128x45 komórka 8x17 Raised
-[1796065227] Animacja: start (12 FPS)
-[1796065227] Tapeta ustawiona w 5 ms (Animated)
-[1796065227] Przyciski: widoczne 180x26 Prev=849,699 Next=937,699 Pause=961,699 Colors=982,699 Menu=1003,699
-[1796065232] Polecenie: OpenColors
-[1796065241] Polecenie: Exit
-[1796065241] Animacja: pauza Flags { manual: false, locked: false, display_off: false, battery: false, fullscreen: false }
-[1796065241] Koniec
-[1796065245] Start, wersja 0.1.0
-[1796065245] Kopia zapasowa tapety: WallpaperBackup { position: 4, bg_colorref: 0, spi_path: "C:\\Windows\\web\\wallpaper\\Windows\\img0.jpg", monitors: [MonitorBackup { id: "\\\\?\\DISPLAY#MSH062E#5&1a097cd8&0&UID5527112#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}", path: "C:\\Windows\\web\\wallpaper\\Windows\\img0.jpg", copy: "C:\\Users\\runneradmin\\AppData\\Local\\Glyphwall\\kopia_tapety\\monitor1.jpg" }], slideshow_folder: None }
-[1796065245] Tapeta ustawiona w 40 ms (Static)
-[1796065245] Pulpit: układ Windows 11 24H2+ (Progman)
-[1796065245] Przyciski: widoczne 180x26 Prev=849,699 Next=937,699 Pause=961,699 Colors=982,699 Menu=1003,699
-[1796065269] Polecenie: Exit
-[1796065269] Przywracanie tapety użytkownika
-[1796065269] Koniec
+[1796065305] Start, wersja 0.1.0
+[1796065305] Pulpit: układ Windows 11 24H2+ (Progman)
+[1796065305] Drzewo pulpitu (Raised): [SHELLDLL_DefView ex=0x80000 vis=true] [GlyphwallSurface ex=0x8080000 vis=true] [WorkerW ex=0x0 vis=true] rodzic ex=0x200080
+[1796065305] Animacja: monitor 1 (\\?\DISPLAY#MSH062E#5&1a097cd8&0&UID5527112#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}) 1024x768 siatka 128x45 komórka 8x17 Raised
+[1796065305] Animacja: start (12 FPS)
+[1796065305] Tapeta ustawiona w 28 ms (Animated)
+[1796065305] Przyciski: widoczne 264x26 Prev=765,699 Next=937,699 Pause=961,699 Colors=982,699 Menu=1003,699
+[1796065335] Polecenie: Exit
+[1796065335] Animacja: pauza Flags { manual: false, locked: false, display_off: false, battery: false, fullscreen: false }
+[1796065335] Koniec
+[1796065339] Start, wersja 0.1.0
+[1796065339] Pulpit: układ Windows 11 24H2+ (Progman)
+[1796065339] Drzewo pulpitu (Raised): [SHELLDLL_DefView ex=0x80000 vis=true] [GlyphwallSurface ex=0x8080000 vis=true] [WorkerW ex=0x0 vis=true] rodzic ex=0x200080
+[1796065339] Animacja: monitor 1 (\\?\DISPLAY#MSH062E#5&1a097cd8&0&UID5527112#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}) 1024x768 siatka 128x45 komórka 8x17 Raised
+[1796065339] Animacja: start (12 FPS)
+[1796065339] Tapeta ustawiona w 12 ms (Animated)
+[1796065339] Przyciski: widoczne 180x26 Prev=849,699 Next=937,699 Pause=961,699 Colors=982,699 Menu=1003,699
+[1796065367] Polecenie: Exit
+[1796065367] Animacja: pauza Flags { manual: false, locked: false, display_off: false, battery: false, fullscreen: false }
+[1796065367] Koniec
+[1796065371] Start, wersja 0.1.0
+[1796065371] Pulpit: układ Windows 11 24H2+ (Progman)
+[1796065371] Drzewo pulpitu (Raised): [SHELLDLL_DefView ex=0x80000 vis=true] [GlyphwallSurface ex=0x8080000 vis=true] [WorkerW ex=0x0 vis=true] rodzic ex=0x200080
+[1796065371] Animacja: monitor 1 (\\?\DISPLAY#MSH062E#5&1a097cd8&0&UID5527112#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}) 1024x768 siatka 128x45 komórka 8x17 Raised
+[1796065371] Animacja: start (12 FPS)
+[1796065371] Tapeta ustawiona w 11 ms (Animated)
+[1796065371] Przyciski: widoczne 180x26 Prev=849,699 Next=937,699 Pause=961,699 Colors=982,699 Menu=1003,699
+[1796065399] Polecenie: Exit
+[1796065399] Animacja: pauza Flags { manual: false, locked: false, display_off: false, battery: false, fullscreen: false }
+[1796065399] Koniec
+[1796065403] Start, wersja 0.1.0
+[1796065403] Pulpit: układ Windows 11 24H2+ (Progman)
+[1796065403] Drzewo pulpitu (Raised): [SHELLDLL_DefView ex=0x80000 vis=true] [GlyphwallSurface ex=0x8080000 vis=true] [WorkerW ex=0x0 vis=true] rodzic ex=0x200080
+[1796065403] Animacja: monitor 1 (\\?\DISPLAY#MSH062E#5&1a097cd8&0&UID5527112#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}) 1024x768 siatka 128x45 komórka 8x17 Raised
+[1796065403] Animacja: start (12 FPS)
+[1796065403] Tapeta ustawiona w 13 ms (Animated)
+[1796065403] Przyciski: widoczne 180x26 Prev=849,699 Next=937,699 Pause=961,699 Colors=982,699 Menu=1003,699
+[1796065432] Animacja: pauza Flags { manual: false, locked: false, display_off: false, battery: false, fullscreen: false }
+[1796065453] Animacja: start (12 FPS)
+[1796065467] Polecenie: Exit
+[1796065467] Animacja: pauza Flags { manual: false, locked: false, display_off: false, battery: false, fullscreen: false }
+[1796065467] Koniec
+[1796065471] Start, wersja 0.1.0
+[1796065471] Pulpit: układ Windows 11 24H2+ (Progman)
+[1796065471] Drzewo pulpitu (Raised): [SHELLDLL_DefView ex=0x80000 vis=true] [GlyphwallSurface ex=0x8080000 vis=true] [WorkerW ex=0x0 vis=true] rodzic ex=0x200080
+[1796065471] Animacja: monitor 1 (\\?\DISPLAY#MSH062E#5&1a097cd8&0&UID5527112#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}) 1024x768 siatka 128x45 komórka 8x17 Raised
+[1796065471] Animacja: start (12 FPS)
+[1796065471] Tapeta ustawiona w 17 ms (Animated)
+[1796065471] Przyciski: widoczne 192x26 Prev=837,699 Next=937,699 Pause=961,699 Colors=982,699 Menu=1003,699
+[1796065497] Polecenie: Exit
+[1796065497] Animacja: pauza Flags { manual: false, locked: false, display_off: false, battery: false, fullscreen: false }
+[1796065497] Koniec
+[1796065501] Start, wersja 0.1.0
+[1796065501] Pulpit: układ Windows 11 24H2+ (Progman)
+[1796065501] Drzewo pulpitu (Raised): [SHELLDLL_DefView ex=0x80000 vis=true] [GlyphwallSurface ex=0x8080000 vis=true] [WorkerW ex=0x0 vis=true] rodzic ex=0x200080
+[1796065501] Animacja: monitor 1 (\\?\DISPLAY#MSH062E#5&1a097cd8&0&UID5527112#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}) 1024x768 siatka 128x45 komórka 8x17 Raised
+[1796065501] Animacja: start (12 FPS)
+[1796065501] Tapeta ustawiona w 20 ms (Animated)
+[1796065501] Przyciski: widoczne 180x26 Prev=849,699 Next=937,699 Pause=961,699 Colors=982,699 Menu=1003,699
+[1796065527] Polecenie: Exit
+[1796065527] Animacja: pauza Flags { manual: false, locked: false, display_off: false, battery: false, fullscreen: false }
+[1796065527] Koniec
+[1796065531] Start, wersja 0.1.0
+[1796065531] Pulpit: układ Windows 11 24H2+ (Progman)
+[1796065531] Drzewo pulpitu (Raised): [SHELLDLL_DefView ex=0x80000 vis=true] [GlyphwallSurface ex=0x8080000 vis=true] [WorkerW ex=0x0 vis=true] rodzic ex=0x200080
+[1796065531] Animacja: monitor 1 (\\?\DISPLAY#MSH062E#5&1a097cd8&0&UID5527112#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}) 1024x768 siatka 128x45 komórka 8x17 Raised
+[1796065531] Animacja: start (12 FPS)
+[1796065531] Tapeta ustawiona w 11 ms (Animated)
+[1796065531] Przyciski: widoczne 180x26 Prev=849,699 Next=937,699 Pause=961,699 Colors=982,699 Menu=1003,699
+[1796065540] Polecenie: Next(1)
+[1796065540] Animacja: pauza Flags { manual: false, locked: false, display_off: false, battery: false, fullscreen: false }
+[1796065540] Pulpit: układ Windows 11 24H2+ (Progman)
+[1796065540] Drzewo pulpitu (Raised): [GlyphwallButtons ex=0x8080000 vis=true] [SHELLDLL_DefView ex=0x80000 vis=true] [GlyphwallSurface ex=0x8080000 vis=true] [WorkerW ex=0x0 vis=true] rodzic ex=0x200080
+[1796065540] Animacja: monitor 1 (\\?\DISPLAY#MSH062E#5&1a097cd8&0&UID5527112#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}) 1024x768 siatka 128x45 komórka 8x17 Raised
+[1796065540] Animacja: start (12 FPS)
+[1796065540] Tapeta ustawiona w 6 ms (Animated)
+[1796065540] Przyciski: widoczne 206x26 Prev=823,699 Next=937,699 Pause=961,699 Colors=982,699 Menu=1003,699
+[1796065544] Polecenie: Next(1)
+[1796065544] Animacja: pauza Flags { manual: false, locked: false, display_off: false, battery: false, fullscreen: false }
+[1796065544] Pulpit: układ Windows 11 24H2+ (Progman)
+[1796065544] Drzewo pulpitu (Raised): [GlyphwallButtons ex=0x8080000 vis=true] [SHELLDLL_DefView ex=0x80000 vis=true] [GlyphwallSurface ex=0x8080000 vis=true] [WorkerW ex=0x0 vis=true] rodzic ex=0x200080
+[1796065544] Animacja: monitor 1 (\\?\DISPLAY#MSH062E#5&1a097cd8&0&UID5527112#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}) 1024x768 siatka 128x45 komórka 8x17 Raised
+[1796065544] Animacja: start (12 FPS)
+[1796065544] Tapeta ustawiona w 6 ms (Animated)
+[1796065544] Przyciski: widoczne 180x26 Prev=849,699 Next=937,699 Pause=961,699 Colors=982,699 Menu=1003,699
+[1796065549] Polecenie: OpenColors
+[1796065559] Polecenie: Exit
+[1796065559] Animacja: pauza Flags { manual: false, locked: false, display_off: false, battery: false, fullscreen: false }
+[1796065559] Koniec
+[1796065563] Start, wersja 0.1.0
+[1796065563] Kopia zapasowa tapety: WallpaperBackup { position: 4, bg_colorref: 0, spi_path: "C:\\Windows\\web\\wallpaper\\Windows\\img0.jpg", monitors: [MonitorBackup { id: "\\\\?\\DISPLAY#MSH062E#5&1a097cd8&0&UID5527112#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}", path: "C:\\Windows\\web\\wallpaper\\Windows\\img0.jpg", copy: "C:\\Users\\runneradmin\\AppData\\Local\\Glyphwall\\kopia_tapety\\monitor1.jpg" }], slideshow_folder: None }
+[1796065563] Tapeta ustawiona w 49 ms (Static)
+[1796065563] Pulpit: układ Windows 11 24H2+ (Progman)
+[1796065563] Przyciski: widoczne 180x26 Prev=849,699 Next=937,699 Pause=961,699 Colors=982,699 Menu=1003,699
+[1796065587] Polecenie: Exit
+[1796065587] Przywracanie tapety użytkownika
+[1796065587] Koniec
