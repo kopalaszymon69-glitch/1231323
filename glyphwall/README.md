@@ -4,8 +4,9 @@ Lekki program dla Windows 10/11, który zamienia obrazy, GIF-y i pliki tekstowe
 na tapetę z ASCII artu. Jeden plik `Glyphwall.exe` (ok. 1 MB), bez instalacji,
 bez dodatkowych bibliotek.
 
-> **Stan: etap 1 z 4 – tapeta statyczna.** Animacje (etap 2) oraz okno
-> ustawień i autostart (etap 3) są w przygotowaniu.
+> **Stan: etap 2 z 4.** Działa tapeta statyczna i animowana (50+ wbudowanych
+> tapet, GIF-y, efekty na zdjęciach, przyciski na pulpicie, kolory).
+> Okno ustawień i autostart (etap 3) są w przygotowaniu.
 
 ---
 
@@ -29,6 +30,9 @@ bez dodatkowych bibliotek.
 3. Tapeta zmieni się na ciemny, minimalistyczny ekran powitalny, a w prawym dolnym rogu
    (obok zegara) pojawi się ikona programu: czarny kwadrat z zielonym `>_`.
    Jeśli jej nie widzisz, kliknij strzałkę **^** obok zegara.
+4. Nad zegarem, na pulpicie, pojawią się **przyciski**:
+   ◀ nazwa tapety ▶ (poprzednia / następna tapeta), ❚❚ (pauza),
+   trzy kolorowe kropki (kolory tapety) i ≡ (menu).
 
 ## 3. Obsługa
 
@@ -36,6 +40,14 @@ Kliknij ikonę programu **prawym** przyciskiem myszy:
 
 | Pozycja menu | Co robi |
 |---|---|
+| **Tapety animowane** | 50+ wbudowanych tapet w kategoriach (Matrix, deszcz, ognisko, galaktyka, plazma, zegary…) |
+| **Efekt na obrazie** | deszcz znaków, migotanie albo fale na Twoim zdjęciu / tekście |
+| **Tryb animowany / statyczny** | animacja za ikonami albo zwykła tapeta (0% CPU) |
+| **Pauza** | zatrzymuje animację |
+| **Kolory tapety…** | zmiana koloru każdego elementu bieżącej tapety (działa od razu) |
+| **Przyciski na pulpicie** | pokazuje/ukrywa przyciski nad zegarem |
+| **Płynność animacji (FPS)** | od 10 do 240 klatek na sekundę (więcej = płynniej, ale więcej CPU) |
+| **Automatyczna pauza** | pauza, gdy gra/film jest na pełnym ekranie, pulpit zasłonięty oknem, ekran zablokowany albo laptop na baterii |
 | **Wczytaj obraz / GIF / TXT…** | wybór pliku (PNG, JPG, GIF, TXT); to samo robi podwójne kliknięcie ikony |
 | **Ostatnie pliki** | szybki powrót do 10 ostatnio użytych plików |
 | **Wbudowane tapety** | tapety wbudowane w program |
@@ -56,9 +68,12 @@ Kliknij ikonę programu **prawym** przyciskiem myszy:
 
 ### Ile to zużywa?
 
-W trybie statycznym program jednorazowo rysuje obraz PNG w rozdzielczości
-monitora i ustawia go jako zwykłą tapetę Windows. Potem tylko czeka na
-kliknięcie w menu: **0% CPU**, kilka MB RAM.
+* **Tryb statyczny:** program raz rysuje obraz PNG w rozdzielczości monitora i
+  ustawia go jako zwykłą tapetę Windows. Potem tylko czeka: **0% CPU**, ok. 1 MB RAM.
+* **Tryb animowany:** przy 12 FPS zwykle **0,02–0,6% CPU** i **ok. 2 MB RAM**
+  (pomiar na Windows 11 24H2). Rysowane są tylko zmienione znaki.
+* Gdy pulpit jest zasłonięty, ekran zablokowany albo działa gra na pełnym
+  ekranie, animacja staje – **0% CPU**.
 
 ### Gdy coś pójdzie nie tak
 
