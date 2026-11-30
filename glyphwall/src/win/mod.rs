@@ -109,8 +109,16 @@ fn forward(file: Option<&str>) {
 /// Zwraca true, gdy stara kopia się zamknęła.
 fn hand_over() -> bool {
     let sig = wide(&util::exe_signature());
-    if send_copydata(app::COPY_PING, &sig) != 2 {
-        return false;
+    match send_copydata(app::COPY_PING, &sig) {
+        // Nowsza kopia zgodziła się ustąpić.
+        2 => {}
+        // Stara wersja programu (nie zna tej prośby) – zamykamy ją tak jak
+        // "Wyjście" w menu (przywraca tapetę).
+        1 => {
+            let _ = send_copydata(app::COPY_EXIT, &[]);
+        }
+        // Ten sam plik już działa.
+        _ => return false,
     }
     // Czekamy, aż stara kopia przywróci tapetę i się zamknie (do 10 s).
     for _ in 0..100 {

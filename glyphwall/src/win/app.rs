@@ -752,7 +752,9 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                         defer(hwnd, Cmd::Exit);
                         return LRESULT(2);
                     }
-                    defer(hwnd, Cmd::Ping)
+                    defer(hwnd, Cmd::Ping);
+                    // 3 = ten sam plik .exe (starsze wersje programu zwracają 1).
+                    return LRESULT(3);
                 }
                 _ => {}
             }
