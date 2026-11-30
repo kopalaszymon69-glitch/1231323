@@ -151,6 +151,7 @@ struct Rain {
     drops: Vec<Drop>,
     alert_at: f32,
     alert_end: f32,
+    mut_acc: f32,
 }
 
 #[inline]
@@ -173,6 +174,7 @@ impl Rain {
             drops: Vec::new(),
             alert_at: 0.0,
             alert_end: 0.0,
+            mut_acc: 0.0,
         }
     }
 
@@ -370,7 +372,6 @@ impl Effect for Rain {
         }
 
         // 2. Wygaszanie ogonów (kolor zmienia się tylko przy zmianie poziomu).
-        let pm = self.st.mutate * dt;
         for k in 0..self.val.len() {
             let v = self.val[k];
             if v <= 0.0 {
@@ -385,14 +386,22 @@ impl Effect for Rain {
             }
             self.val[k] = v;
             let l = rain_level(v, self.lv);
-            let c = &mut g.cells[k];
             if l != self.lvl[k] {
                 self.lvl[k] = l;
+                let c = &mut g.cells[k];
                 c.fg = self.pal[l as usize];
                 c.bg = bg;
             }
-            if cx.rng.f32() < pm {
-                c.ch = self.chars[cx.rng.below(nch)];
+        }
+        // Losowe zmiany znaków w ogonach: losujemy tyle komórek, ile wynika
+        // z szansy na sekundę (zamiast losowania dla każdej komórki).
+        let n = self.val.len();
+        self.mut_acc += n as f32 * self.st.mutate * dt;
+        while self.mut_acc >= 1.0 {
+            self.mut_acc -= 1.0;
+            let k = cx.rng.below(n);
+            if self.val[k] > 0.0 {
+                g.cells[k].ch = self.chars[cx.rng.below(nch)];
             }
         }
 
@@ -512,7 +521,8 @@ const AM_EMPTY: u8 = 255;
 const AM_LV: usize = 4;
 
 const AM_CMDS: &[&str] = &["ls -l", "uptime", "ping -c 4 gw", "df", "make", "who", "date", "cat notes.txt", "ps", "fortune"];
-const AM_FILES: &[&str] = &["Makefile", "README", "main.c", "term.c", "term.h", "glyph.c", "font.c", "video.c", "notes.txt", "core", "a.out", "boot.s", "src"];
+const AM_FILES: &[&str] =
+    &["Makefile", "README", "main.c", "term.c", "term.h", "glyph.c", "font.c", "video.c", "notes.txt", "core", "a.out", "boot.s", "src"];
 const AM_SRC: &[&str] = &["main", "term", "glyph", "font", "video", "input", "sched"];
 const AM_NOTES: &[&str] = &[
     "TODO:",
@@ -682,7 +692,7 @@ impl Amber {
                 if k > 0 {
                     return false;
                 }
-                let h12 = if ck.h % 12 == 0 { 12 } else { ck.h % 12 };
+                let h12 = (ck.h + 11) % 12 + 1;
                 let ap = if ck.h < 12 { "am" } else { "pm" };
                 let _ = write!(
                     l,
@@ -722,7 +732,8 @@ impl Amber {
                 } else if k == n {
                     l.add(2, "ld -o glyphd *.o -lc");
                 } else if k == n + 1 {
-                    let _ = write!(l.attr(3), "glyphd: text {}  data {}  bss {}", 20480 + h(5) % 8192, 1024 + h(6) % 2048, 4096 + h(7) % 4096);
+                    let _ =
+                        write!(l.attr(3), "glyphd: text {}  data {}  bss {}", 20480 + h(5) % 8192, 1024 + h(6) % 2048, 4096 + h(7) % 4096);
                 } else {
                     return false;
                 }
@@ -971,8 +982,8 @@ const ELF_HDR: [u8; 64] = [
 ];
 /// Częste bajty kodu x86-64.
 const X86: &[u8] = &[
-    0x48, 0x89, 0x8b, 0xe8, 0x83, 0xc4, 0xc3, 0x55, 0x5d, 0x0f, 0x85, 0x84, 0x74, 0x75, 0xeb, 0x31, 0xc0, 0xff, 0x00, 0x00,
-    0x41, 0x24, 0x45, 0x8d, 0x05, 0xe5, 0x90, 0x4c, 0x01, 0x08, 0x10, 0xf8,
+    0x48, 0x89, 0x8b, 0xe8, 0x83, 0xc4, 0xc3, 0x55, 0x5d, 0x0f, 0x85, 0x84, 0x74, 0x75, 0xeb, 0x31, 0xc0, 0xff, 0x00, 0x00, 0x41, 0x24,
+    0x45, 0x8d, 0x05, 0xe5, 0x90, 0x4c, 0x01, 0x08, 0x10, 0xf8,
 ];
 /// Tablica napisów (jak w sekcjach .dynstr / .shstrtab).
 const STRTAB: &[u8] = b"\0libc.so.6\0printf\0malloc\0free\0__cxa_finalize\0memcpy\0strlen\0GLIBC_2.2.5\0GLIBC_2.14\0\
@@ -1120,7 +1131,7 @@ impl HexDump {
             return;
         }
         // offset
-        for i in 0..8 {
+        for i in 0..8u32 {
             let d = HEXD[((self.off >> (28 - 4 * i)) & 0xF) as usize] as char;
             g.set(x0 + i as i32, y, Cell::new(d, HX_OFF, HX_BG));
         }
