@@ -6,9 +6,13 @@
 //! zmieniają się więc tylko komórki na granicach pasm. Efekty z obiektami
 //! (sześcian, pączek, helisa, oscyloskop) kopiują zapamiętane tło i rysują
 //! na nim obiekt; renderer i tak rysuje tylko różnice.
+//!
+//! Każdy efekt ma nazwane kolory (`colors()`, zawsze z "Tło"); wszystkie
+//! palety są z nich wyliczane w `init`. Ciężkie efekty przeliczają się
+//! najwyżej ~45 razy na sekundę (`Pace`), więc wysoki FPS nie mnoży kosztu.
 
 use super::*;
-use crate::color::{hsv, lerp, scale};
+use crate::color::{lerp, scale};
 use crate::grid::{Cell, Grid};
 use std::f32::consts::{FRAC_PI_2, TAU};
 use std::time::{Duration, Instant};
@@ -93,28 +97,69 @@ fn half(top: u32, bot: u32) -> Cell {
     }
 }
 
-/// Szum wartości zawijany co `p` oczek (do kafelkowanych tekstur).
-fn tnoise(x: f32, y: f32, p: i32, seed: i32) -> f32 {
-    let (xi, yi) = (x.floor() as i32, y.floor() as i32);
-    let (u, v) = (x - x.floor(), y - y.floor());
-    let (u, v) = (u * u * (3.0 - 2.0 * u), v * v * (3.0 - 2.0 * v));
-    let p = p.max(1);
-    let hh = |a: i32, b: i32| (hash2(a.rem_euclid(p) + seed * 7919, b.rem_euclid(p)) & 0xFFFF) as f32 / 65535.0;
-    let a = hh(xi, yi) + (hh(xi + 1, yi) - hh(xi, yi)) * u;
-    let b = hh(xi, yi + 1) + (hh(xi + 1, yi + 1) - hh(xi, yi + 1)) * u;
-    a + (b - a) * v
+/// Mieszanka dwóch kolorów z podbitym nasyceniem (żywsze kolory pośrednie).
+fn vivid_mix(a: u32, b: u32, t: f32, k: f32) -> u32 {
+    let (r, g, bb) = color::to_f(lerp(a, b, t));
+    let m = (r + g + bb) / 3.0;
+    color::rgbf(m + (r - m) * (1.0 + k), m + (g - m) * (1.0 + k), m + (bb - m) * (1.0 + k))
 }
 
-/// Kafelkowany szum fraktalny 0..1 (`x`, `y` w oczkach okresu `p`).
-fn tfbm(x: f32, y: f32, p: i32, oct: u32, seed: i32) -> f32 {
-    let (mut s, mut a, mut f, mut n) = (0.0, 0.5, 1.0, 0.0);
-    for i in 0..oct {
-        s += tnoise(x * f, y * f, p * f as i32, seed + i as i32) * a;
-        n += a;
-        a *= 0.5;
-        f *= 2.0;
+/// Ogranicza częstotliwość przeliczania ciężkich efektów przy bardzo wysokim FPS
+/// (animacja zależy od czasu, więc pominięte klatki niczego nie psują).
+#[derive(Default)]
+struct Pace(f32);
+
+impl Pace {
+    const MIN_DT: f32 = 1.0 / 45.0;
+    /// Następny `due` od razu zwróci klatkę (po `init`).
+    fn ready() -> Pace {
+        Pace(Pace::MIN_DT)
     }
-    s / n
+    /// Zgromadzony czas, jeśli pora przeliczyć klatkę.
+    fn due(&mut self, dt: f32) -> Option<f32> {
+        self.0 += dt;
+        if self.0 >= Pace::MIN_DT {
+            let a = self.0;
+            self.0 = 0.0;
+            Some(a)
+        } else {
+            None
+        }
+    }
+}
+
+const fn slot(id: &'static str, name: &'static str, default: u32) -> ColorSlot {
+    ColorSlot { id, name, default }
+}
+
+/// Kolory domyślne z listy slotów.
+const fn defaults<const N: usize>(s: &[ColorSlot; N]) -> [u32; N] {
+    let mut a = [0u32; N];
+    let mut i = 0;
+    while i < N {
+        a[i] = s[i].default;
+        i += 1;
+    }
+    a
+}
+
+/// Kopiuje kolory użytkownika (nadmiar pomija, brakujące zostawia bez zmian).
+fn copy_colors(dst: &mut [u32], src: &[u32]) {
+    for (d, &c) in dst.iter_mut().zip(src) {
+        *d = c & 0xFFFFFF;
+    }
+}
+
+/// `colors` / `set_colors` dla efektu z polem `col` (palety liczy potem `init`).
+macro_rules! color_api {
+    ($slots:expr) => {
+        fn colors(&self) -> &'static [ColorSlot] {
+            &$slots
+        }
+        fn set_colors(&mut self, c: &[u32]) {
+            copy_colors(&mut self.col, c);
+        }
+    };
 }
 
 // ===========================================================================
@@ -123,8 +168,18 @@ fn tfbm(x: f32, y: f32, p: i32, oct: u32, seed: i32) -> f32 {
 
 const PL_N: usize = 16;
 
+const PL_COLORS: [ColorSlot; 5] = [
+    slot("c1", "Kolor 1", 0x26388a),
+    slot("c2", "Kolor 2", 0x50b4a8),
+    slot("c3", "Kolor 3", 0x60389a),
+    slot("c4", "Kolor 4", 0xdc8c78),
+    slot("bg", "Tło", 0x141a3c),
+];
+
 #[derive(Default)]
 struct Plasma {
+    pace: Pace,
+    col: [u32; 5],
     lut: Lut,
     // składowe zależne tylko od kolumny / wiersza (liczone raz na klatkę)
     ca: Vec<f32>,
@@ -139,11 +194,14 @@ struct Plasma {
 }
 
 pub fn plasma() -> Box<dyn Effect> {
-    Box::new(Plasma::default())
+    Box::new(Plasma { col: defaults(&PL_COLORS), ..Default::default() })
 }
 
 impl Effect for Plasma {
+    color_api!(PL_COLORS);
+
     fn init(&mut self, g: &mut Grid, _cx: &mut Ctx) {
+        self.pace = Pace::ready();
         let (w, h) = (g.cols, g.rows);
         for v in [&mut self.ca, &mut self.cs, &mut self.cc, &mut self.cd] {
             *v = vec![0.0; w];
@@ -151,28 +209,43 @@ impl Effect for Plasma {
         for v in [&mut self.ra, &mut self.rs, &mut self.rc, &mut self.rd] {
             *v = vec![0.0; h];
         }
-        // 16 odcieni po kole barw; jasność i gęstość znaku falują w cyklu
-        const CH: [char; 8] = ['.', ':', '-', '=', '+', '*', '#', '%'];
+        // cykliczna paleta: tło → kolor 1 → 2 → 3 → 4 → tło (pośrednie = mieszanki);
+        // gęstość znaku według jasności koloru
+        let [c1, c2, c3, c4, bg] = self.col;
+        let stops = [
+            (0.0, bg),
+            (0.14, c1),
+            (0.28, lerp(c1, c2, 0.5)),
+            (0.4, c2),
+            (0.5, lerp(c2, c3, 0.45)),
+            (0.6, c3),
+            (0.73, lerp(c3, c4, 0.5)),
+            (0.85, c4),
+            (0.93, lerp(c4, bg, 0.55)),
+            (1.0, bg),
+        ];
+        const CH: [char; 8] = ['.', ':', ';', '+', '*', 'o', '%', '#'];
         self.pal = (0..PL_N)
             .map(|i| {
-                let f = i as f32 / PL_N as f32;
-                let tri = 1.0 - (f * 2.0 - 1.0).abs();
-                let hue = 215.0 + f * 360.0;
-                let fg = hsv(hue, 0.55, 0.30 + 0.50 * tri);
-                let bg = hsv(hue, 0.65, 0.05 + 0.07 * tri);
-                Cell::new(CH[((tri * 7.0).round() as usize).min(7)], fg, bg)
+                let fg = scale(gradient(&stops, i as f32 / PL_N as f32), 0.9);
+                let l = color::luminance(fg);
+                let ch = CH[(((l - 0.08) / 0.5 * 7.0).round().max(0.0) as usize).min(7)];
+                Cell::new(ch, fg, scale(fg, 0.14))
             })
             .collect();
         clear(g, 0);
     }
 
     fn step(&mut self, g: &mut Grid, cx: &mut Ctx) {
+        if self.pace.due(cx.dt).is_none() {
+            return;
+        }
         let (w, h) = (g.cols, g.rows);
         if self.ca.len() != w || self.ra.len() != h {
             return;
         }
         let t = cx.t;
-        let s = 9.0 / w as f32; // ok. 9 jednostek na szerokość ekranu
+        let s = 13.0 / w as f32; // ok. 13 jednostek na szerokość ekranu
         let px = w as f32 * s * (0.5 + 0.3 * (t * 0.071).sin());
         let py = h as f32 * ASPECT * s * (0.5 + 0.3 * (t * 0.053).cos());
         let lut = &self.lut;
@@ -213,8 +286,16 @@ impl Effect for Plasma {
 
 const TU_L: usize = 12;
 
+const TU_COLORS: [ColorSlot; 3] = [
+    slot("tile1", "Kafelki jasne", 0x4cb4c8),
+    slot("tile2", "Kafelki ciemne", 0x3c44b0),
+    slot("bg", "Tło", 0x020309),
+];
+
 #[derive(Default)]
 struct Tunnel {
+    pace: Pace,
+    col: [u32; 3],
     w: usize,
     h: usize,
     // tablice dla obszaru 2× większego od ekranu: środek tunelu może się przesuwać
@@ -225,11 +306,14 @@ struct Tunnel {
 }
 
 pub fn tunnel() -> Box<dyn Effect> {
-    Box::new(Tunnel::default())
+    Box::new(Tunnel { col: defaults(&TU_COLORS), ..Default::default() })
 }
 
 impl Effect for Tunnel {
+    color_api!(TU_COLORS);
+
     fn init(&mut self, g: &mut Grid, _cx: &mut Ctx) {
+        self.pace = Pace::ready();
         let (w, h) = (g.cols, g.rows);
         let (tw, th) = (w * 2, h * 2);
         self.w = w;
@@ -244,26 +328,25 @@ impl Effect for Tunnel {
                 let dy = (j as f32 + 0.5 - h as f32) * ASPECT;
                 let r = (dx * dx + dy * dy).sqrt() / r0;
                 // współrzędna głębokości tekstury ~ 1/r, cień: ciemno w głębi
-                self.dep.push(2.2 / r.max(0.02));
+                self.dep.push(4.0 / r.max(0.02));
                 self.ang.push(dy.atan2(dx) / TAU);
-                let s = smooth(0.12, 1.5, r).powf(0.9);
+                let s = smooth(0.1, 1.5, r).powf(0.8) * (1.0 - 0.3 * smooth(1.4, 2.4, r));
                 self.lv.push((s * (TU_L - 1) as f32).round() as u8);
             }
         }
         // jasny kafelek: turkus, ciemny: granat; znak według jasności
-        const CH: [char; 10] = [' ', '.', '·', ':', ';', 'o', '*', '%', '#', '@'];
-        let (ca, cb) = (0x52c0d0, 0x4048b8);
-        let bg = 0x020309;
+        const CH: [char; 10] = [' ', '.', '·', ':', ';', '+', '*', 'o', '%', '#'];
+        let [ca, cb, bg] = self.col;
         self.pal = Vec::with_capacity(TU_L * 2);
         for c in 0..2 {
             for l in 0..TU_L {
-                let b = l as f32 / (TU_L - 1) as f32 * if c == 0 { 1.0 } else { 0.5 };
+                let b = l as f32 / (TU_L - 1) as f32 * if c == 0 { 1.0 } else { 0.45 };
                 let ch = CH[((b * 9.0).round() as usize).min(9)];
                 let col = if c == 0 { ca } else { cb };
                 self.pal.push(if ch == ' ' {
                     space(bg)
                 } else {
-                    Cell::new(ch, scale(col, 0.3 + 0.7 * b), lerp(bg, scale(col, 0.14), b))
+                    Cell::new(ch, scale(col, 0.3 + 0.55 * b), lerp(bg, scale(col, 0.12), b))
                 });
             }
         }
@@ -271,6 +354,9 @@ impl Effect for Tunnel {
     }
 
     fn step(&mut self, g: &mut Grid, cx: &mut Ctx) {
+        if self.pace.due(cx.dt).is_none() {
+            return;
+        }
         let (w, h) = (g.cols, g.rows);
         if self.w != w || self.h != h || self.lv.len() != 4 * w * h {
             return;
@@ -295,7 +381,7 @@ impl Effect for Tunnel {
                 }
                 let d = self.dep[i];
                 let u = d + fwd;
-                let v = (self.ang[i] + rot + d * 0.012) * 16.0;
+                let v = (self.ang[i] + rot + d * 0.006) * 20.0;
                 let c = ((u.floor() as i32 ^ v.floor() as i32) & 1) as usize;
                 row[x] = self.pal[c * TU_L + l];
             }
@@ -307,14 +393,22 @@ impl Effect for Tunnel {
 // Sześcian
 // ===========================================================================
 
+const CU_COLORS: [ColorSlot; 4] = [
+    slot("outer", "Sześcian zewnętrzny", 0x7ad6ea),
+    slot("inner", "Sześcian wewnętrzny", 0xc08ae8),
+    slot("vertex", "Rozjaśnienie wierzchołków", 0xffffff),
+    slot("bg", "Tło", 0x0b111c),
+];
+
 #[derive(Default)]
 struct Cube {
+    col: [u32; 4],
     bg: Vec<Cell>,
     zb: Vec<f32>,
 }
 
 pub fn cube() -> Box<dyn Effect> {
-    Box::new(Cube::default())
+    Box::new(Cube { col: defaults(&CU_COLORS), ..Default::default() })
 }
 
 /// Obrót punktu kolejno wokół osi X, Y, Z (`s`, `c` – sinusy i cosinusy kątów).
@@ -342,13 +436,15 @@ fn seg3(g: &mut Grid, zb: &mut [f32], a: [f32; 3], b: [f32; 3], col: u32, zr: (f
         let i = (y * w + x) as usize;
         if z < zb[i] {
             zb[i] = z;
-            let br = 0.3 + 0.7 * quant(1.0 - (z - zr.0) / (zr.1 - zr.0), 8);
+            let br = 0.35 + 0.65 * quant(1.0 - (z - zr.0) / (zr.1 - zr.0), 8);
             g.cells[i] = Cell::new(ch, scale(col, br), g.cells[i].bg);
         }
     }
 }
 
 impl Effect for Cube {
+    color_api!(CU_COLORS);
+
     fn init(&mut self, g: &mut Grid, _cx: &mut Ctx) {
         let (w, h) = (g.cols, g.rows);
         // tło: delikatna winieta
@@ -359,7 +455,7 @@ impl Effect for Cube {
                 let dx = x as f32 + 0.5 - w as f32 * 0.5;
                 let dy = (y as f32 + 0.5 - h as f32 * 0.5) * ASPECT;
                 let r = (dx * dx + dy * dy).sqrt() / r0;
-                self.bg.push(space(lerp(0x0b111c, 0x030508, quant(r, 12))));
+                self.bg.push(space(lerp(self.col[3], scale(self.col[3], 0.3), quant(r, 12))));
             }
         }
         self.zb = vec![f32::MAX; w * h];
@@ -380,8 +476,8 @@ impl Effect for Cube {
         let proj = |p: [f32; 3]| [cxs + p[0] * k * ASPECT / (p[2] + D), cys + p[1] * k / (p[2] + D), p[2]];
         // sześcian zewnętrzny i wewnętrzny (mniejszy, obraca się w inną stronę)
         let cubes = [
-            ([t * 0.31, t * 0.43, t * 0.17], 1.0f32, 0x7ad6ea, '●'),
-            ([-t * 0.52, t * 0.29, -t * 0.23], 0.48, 0xc08ae8, '•'),
+            ([t * 0.31, t * 0.43, t * 0.17], 1.0f32, self.col[0], '●'),
+            ([-t * 0.52, t * 0.29, -t * 0.23], 0.48, self.col[1], '•'),
         ];
         let zr = (-1.75, 1.75);
         for (ang, size, col, vch) in cubes {
@@ -411,7 +507,7 @@ impl Effect for Cube {
                     if p[2] - 0.05 < self.zb[i] {
                         self.zb[i] = p[2] - 0.05;
                         let br = 0.35 + 0.65 * quant(1.0 - (p[2] - zr.0) / (zr.1 - zr.0), 8);
-                        g.cells[i] = Cell::new(vch, scale(lerp(col, 0xffffff, 0.35), br), g.cells[i].bg);
+                        g.cells[i] = Cell::new(vch, scale(lerp(col, self.col[2], 0.35), br), g.cells[i].bg);
                     }
                 }
             }
@@ -425,8 +521,18 @@ impl Effect for Cube {
 
 const DN_CH: [char; 12] = ['.', ',', '-', '~', ':', ';', '=', '!', '*', '#', '$', '@'];
 
+const DN_COLORS: [ColorSlot; 5] = [
+    slot("shade", "Cień", 0x4a2a14),
+    slot("body", "Kolor", 0xb86a2c),
+    slot("light", "Światło", 0xfde2a8),
+    slot("glow", "Poświata", 0x150d0c),
+    slot("bg", "Tło", 0x060507),
+];
+
 #[derive(Default)]
 struct Donut {
+    pace: Pace,
+    col: [u32; 5],
     bg: Vec<Cell>,
     zb: Vec<f32>,
     lum: Vec<u8>,
@@ -440,11 +546,14 @@ struct Donut {
 }
 
 pub fn donut() -> Box<dyn Effect> {
-    Box::new(Donut::default())
+    Box::new(Donut { col: defaults(&DN_COLORS), ..Default::default() })
 }
 
 impl Effect for Donut {
+    color_api!(DN_COLORS);
+
     fn init(&mut self, g: &mut Grid, _cx: &mut Ctx) {
+        self.pace = Pace::ready();
         let (w, h) = (g.cols, g.rows);
         let (wf, hf) = (w as f32, h as f32);
         // skala: wysokość ok. 60% ekranu, szerokość z korektą ASPECT
@@ -458,8 +567,9 @@ impl Effect for Donut {
             (hf * 0.5 - ey).max(0.0) as usize,
             ((hf * 0.5 + ey).ceil() as usize).min(h),
         ];
-        let nt = ((k1x * 1.7) as usize).clamp(24, 900);
-        let np = ((k1x * 4.6) as usize).clamp(48, 2400);
+        // liczba próbek ~ obwód na ekranie (dziury dopełnia step)
+        let nt = ((k1x * 1.5) as usize).clamp(24, 900);
+        let np = ((k1x * 4.2) as usize).clamp(48, 2400);
         self.ct = (0..nt).map(|i| (i as f32 * TAU / nt as f32).cos()).collect();
         self.st = (0..nt).map(|i| (i as f32 * TAU / nt as f32).sin()).collect();
         self.cp = (0..np).map(|i| (i as f32 * TAU / np as f32).cos()).collect();
@@ -473,19 +583,19 @@ impl Effect for Donut {
                 let dx = (x as f32 + 0.5 - wf * 0.5) / k1x.max(1.0);
                 let dy = (y as f32 + 0.5 - hf * 0.5) / k1y.max(1.0);
                 let r = (dx * dx + dy * dy).sqrt();
-                self.bg.push(space(lerp(0x150d0c, 0x060507, quant(smooth(0.2, 1.6, r), 10))));
+                self.bg.push(space(lerp(self.col[3], self.col[4], quant(smooth(0.2, 1.6, r), 10))));
             }
         }
-        self.pal = (0..12)
-            .map(|i| {
-                let f = i as f32 / 11.0;
-                Cell::new(DN_CH[i], gradient(&[(0.0, 0x4a2a14), (0.45, 0xb86a2c), (0.8, 0xe8b060), (1.0, 0xfde2a8)], f), 0)
-            })
-            .collect();
+        let [shade, body, light, _, _] = self.col;
+        let stops = [(0.0, shade), (0.45, body), (0.8, lerp(body, light, 0.62)), (1.0, light)];
+        self.pal = (0..12).map(|i| Cell::new(DN_CH[i], gradient(&stops, i as f32 / 11.0), 0)).collect();
         g.cells.copy_from_slice(&self.bg);
     }
 
     fn step(&mut self, g: &mut Grid, cx: &mut Ctx) {
+        if self.pace.due(cx.dt).is_none() {
+            return;
+        }
         let (w, h) = (g.cols, g.rows);
         if self.bg.len() != w * h {
             return;
@@ -500,31 +610,47 @@ impl Effect for Donut {
             self.zb[y * w + x0..y * w + x1].fill(0.0);
         }
         let (wi, hi) = (w as i32, h as i32);
+        // wzory z "donut.c"; składowe zależne tylko od theta liczone raz na okrąg
         for j in 0..self.ct.len() {
             let (ct, st) = (self.ct[j], self.st[j]);
             let hh = ct + 2.0;
+            let (ad, bd) = (hh * sa, st * ca + 5.0);
+            let (at, bt) = (hh * ca, -st * sa);
+            let (hcb, hsb) = (hh * cb, hh * sb);
+            let n0 = 8.0 * (st * sa * cb - st * ca);
+            let (n1, n2) = (-8.0 * ct * (ca * cb + sa), -8.0 * ct * sb);
             for i in 0..self.cp.len() {
                 let (cp, sp) = (self.cp[i], self.sp[i]);
-                let d = 1.0 / (sp * hh * sa + st * ca + 5.0);
-                let tt = sp * hh * ca - st * sa;
-                let x = (cxs + k1x * d * (cp * hh * cb - tt * sb)) as i32;
-                let y = (cys + k1y * d * (cp * hh * sb + tt * cb)) as i32;
+                let d = 1.0 / (sp * ad + bd);
+                let tt = sp * at + bt;
+                let x = (cxs + k1x * d * (cp * hcb - tt * sb)) as i32;
+                let y = (cys + k1y * d * (cp * hsb + tt * cb)) as i32;
                 if x < 0 || y < 0 || x >= wi || y >= hi {
                     continue;
                 }
                 let o = (y * wi + x) as usize;
                 if d > self.zb[o] {
                     self.zb[o] = d;
-                    let n = 8.0 * ((st * sa - sp * ct * ca) * cb - sp * ct * sa - st * ca - cp * ct * sb);
-                    self.lum[o] = n.clamp(0.0, 11.0) as u8;
+                    self.lum[o] = (n0 + sp * n1 + cp * n2).clamp(0.0, 11.0) as u8;
                 }
             }
         }
         for y in y0..y1 {
             for x in x0..x1 {
                 let o = y * w + x;
-                g.cells[o] = if self.zb[o] > 0.0 {
-                    let p = self.pal[self.lum[o] as usize];
+                let mut z = self.zb[o];
+                let mut lum = self.lum[o];
+                // pojedyncze dziury między próbkami: weź bliższego sąsiada
+                if z == 0.0 && x > x0 && x + 1 < x1 && y > y0 && y + 1 < y1 {
+                    let (l, r, u, dn) = (self.zb[o - 1], self.zb[o + 1], self.zb[o - w], self.zb[o + w]);
+                    if l > 0.0 && r > 0.0 {
+                        (z, lum) = if l > r { (l, self.lum[o - 1]) } else { (r, self.lum[o + 1]) };
+                    } else if u > 0.0 && dn > 0.0 {
+                        (z, lum) = if u > dn { (u, self.lum[o - w]) } else { (dn, self.lum[o + w]) };
+                    }
+                }
+                g.cells[o] = if z > 0.0 {
+                    let p = self.pal[lum as usize];
                     Cell::new(p.ch, p.fg, self.bg[o].bg)
                 } else {
                     self.bg[o]
@@ -538,10 +664,19 @@ impl Effect for Donut {
 // Fale interferencyjne
 // ===========================================================================
 
-const IF_L: usize = 14;
+const IF_L: usize = 10;
+
+const IF_COLORS: [ColorSlot; 4] = [
+    slot("wave", "Fale", 0x16507e),
+    slot("bright", "Fale jasne", 0x2a96a6),
+    slot("crest", "Grzbiety fal", 0x86dcd8),
+    slot("bg", "Tło", 0x020509),
+];
 
 #[derive(Default)]
 struct Interf {
+    pace: Pace,
+    col: [u32; 4],
     lut: Lut,
     dx: Vec<f32>, // [źródło][kolumna] – kwadraty odległości w poziomie
     dy: Vec<f32>, // [źródło][wiersz]
@@ -549,20 +684,27 @@ struct Interf {
 }
 
 pub fn interference() -> Box<dyn Effect> {
-    Box::new(Interf::default())
+    Box::new(Interf { col: defaults(&IF_COLORS), ..Default::default() })
 }
 
 impl Effect for Interf {
+    color_api!(IF_COLORS);
+
     fn init(&mut self, g: &mut Grid, _cx: &mut Ctx) {
+        self.pace = Pace::ready();
         let (w, h) = (g.cols, g.rows);
         self.dx = vec![0.0; 3 * w];
         self.dy = vec![0.0; 3 * h];
-        const CH: [char; IF_L] = [' ', ' ', '.', '.', '·', ':', '-', '~', '=', '+', '*', 'o', 'O', '@'];
+        // od doliny (ciemno) do grzbietu fali (jasny turkus)
+        const CH: [char; IF_L] = [' ', ' ', ' ', ' ', '.', '·', '~', '*', 'o', 'O'];
+        let [wave, bright, crest, bg0] = self.col;
+        let fgs = [(0.0, lerp(bg0, wave, 0.42)), (0.45, wave), (0.75, bright), (1.0, crest)];
+        let bgs = [(0.0, bg0), (0.5, lerp(bg0, wave, 0.09)), (1.0, lerp(bg0, bright, 0.17))];
         self.pal = (0..IF_L)
             .map(|i| {
                 let f = i as f32 / (IF_L - 1) as f32;
-                let fg = gradient(&[(0.0, 0x081830), (0.35, 0x14507a), (0.65, 0x1f8f9c), (0.85, 0x56c8c0), (1.0, 0xb4f0e6)], f);
-                let bg = gradient(&[(0.0, 0x02050a), (0.6, 0x041220), (1.0, 0x0a2a34)], f);
+                let fg = gradient(&fgs, f);
+                let bg = gradient(&bgs, f);
                 if CH[i] == ' ' {
                     space(bg)
                 } else {
@@ -570,24 +712,27 @@ impl Effect for Interf {
                 }
             })
             .collect();
-        clear(g, 0x02050a);
+        clear(g, bg0);
     }
 
     fn step(&mut self, g: &mut Grid, cx: &mut Ctx) {
+        if self.pace.due(cx.dt).is_none() {
+            return;
+        }
         let (w, h) = (g.cols, g.rows);
         if self.dx.len() != 3 * w || self.dy.len() != 3 * h {
             return;
         }
         let t = cx.t;
         let (wf, hv) = (w as f32, h as f32 * ASPECT);
-        let lam = wf.max(hv) / 15.0;
+        let lam = wf.max(hv) / 9.0;
         let k = TAU / lam.max(1.0);
-        let ph = t * 1.1;
+        let ph = t * 0.45;
         // trzy źródła krążące po wolnych krzywych Lissajous
-        const P: [[f32; 4]; 3] = [[0.11, 0.07, 0.0, 1.3], [0.08, 0.13, 2.1, 0.4], [0.06, 0.09, 4.2, 2.7]];
+        const P: [[f32; 4]; 3] = [[0.071, 0.047, 0.0, 1.3], [0.053, 0.083, 2.1, 0.4], [0.041, 0.061, 4.2, 2.7]];
         for (j, p) in P.iter().enumerate() {
-            let sx = wf * (0.5 + 0.33 * (t * p[0] + p[2]).sin());
-            let sy = hv * (0.5 + 0.33 * (t * p[1] + p[3]).sin());
+            let sx = wf * (0.5 + 0.36 * (t * p[0] + p[2]).sin());
+            let sy = hv * (0.5 + 0.36 * (t * p[1] + p[3]).sin());
             for x in 0..w {
                 let d = x as f32 + 0.5 - sx;
                 self.dx[j * w + x] = d * d;
@@ -600,7 +745,8 @@ impl Effect for Interf {
         let lut = &self.lut;
         let (d0, rest) = self.dx.split_at(w);
         let (d1, d2) = rest.split_at(w);
-        let m = IF_L as f32 / 6.0;
+        // suma -3..3 → poziomy palety (skrajne wartości przycięte)
+        let m = IF_L as f32 / 4.6;
         for y in 0..h {
             let (a0, a1, a2) = (self.dy[y], self.dy[h + y], self.dy[2 * h + y]);
             let row = &mut g.cells[y * w..(y + 1) * w];
@@ -608,7 +754,7 @@ impl Effect for Interf {
                 let v = lut.sin((d0[x] + a0).sqrt() * k - ph)
                     + lut.sin((d1[x] + a1).sqrt() * k - ph)
                     + lut.sin((d2[x] + a2).sqrt() * k - ph);
-                row[x] = self.pal[(((v + 3.0) * m) as usize).min(IF_L - 1)];
+                row[x] = self.pal[(((v + 2.2).max(0.0) * m) as usize).min(IF_L - 1)];
             }
         }
     }
@@ -619,24 +765,36 @@ impl Effect for Interf {
 // ===========================================================================
 
 const SP_F: usize = 6; // poziomy wygaszania (środek / brzegi)
+const SP_S: usize = 3; // podpoziomy w pasie (miękkie brzegi)
+
+const SP_COLORS: [ColorSlot; 3] = [
+    slot("band1", "Pas 1", 0x9060d8),
+    slot("band2", "Pas 2", 0x38a8b4),
+    slot("bg", "Tło", 0x040309),
+];
 
 #[derive(Default)]
 struct Spiral {
+    pace: Pace,
+    col: [u32; 3],
     base: Vec<f32>,
     fade: Vec<u8>,
-    pal: Vec<Cell>, // [wygaszenie][pas 0/1][podpoziom 0..3]
+    pal: Vec<Cell>, // [wygaszenie][pas 0/1][podpoziom]
 }
 
 pub fn spiral() -> Box<dyn Effect> {
-    Box::new(Spiral::default())
+    Box::new(Spiral { col: defaults(&SP_COLORS), ..Default::default() })
 }
 
 impl Effect for Spiral {
+    color_api!(SP_COLORS);
+
     fn init(&mut self, g: &mut Grid, _cx: &mut Ctx) {
+        self.pace = Pace::ready();
         let (w, h) = (g.cols, g.rows);
         let r0 = 0.5 * (w as f32).min(h as f32 * ASPECT).max(1.0);
-        const ARMS: f32 = 3.0;
-        const K: f32 = 1.8;
+        const ARMS: f32 = 2.0;
+        const K: f32 = 1.5;
         self.base = Vec::with_capacity(w * h);
         self.fade = Vec::with_capacity(w * h);
         for y in 0..h {
@@ -644,25 +802,22 @@ impl Effect for Spiral {
                 let dx = x as f32 + 0.5 - w as f32 * 0.5;
                 let dy = (y as f32 + 0.5 - h as f32 * 0.5) * ASPECT;
                 let r = ((dx * dx + dy * dy).sqrt() / r0).max(1e-3);
+                // ramiona spirali logarytmicznej: kąt + log(r)
                 self.base.push(dy.atan2(dx) / TAU * ARMS + r.ln() * K);
-                let f = smooth(0.02, 0.25, r) * (1.0 - 0.55 * smooth(0.7, 2.2, r));
+                let f = smooth(0.03, 0.3, r) * (1.0 - 0.6 * smooth(0.8, 2.3, r));
                 self.fade.push((f * (SP_F - 1) as f32).round() as u8);
             }
         }
-        let bg = 0x040309;
-        let cols = [0x8a5ad8, 0x3ab0b8];
-        const CH: [[char; 4]; 2] = [['.', ':', '+', '*'], ['.', '-', '=', '#']];
-        self.pal = Vec::with_capacity(SP_F * 8);
+        let [c1, c2, bg] = self.col;
+        let cols = [c1, c2];
+        const CH: [char; SP_S] = ['░', '▒', '▓'];
+        self.pal = Vec::with_capacity(SP_F * 2 * SP_S);
         for f in 0..SP_F {
             let ff = f as f32 / (SP_F - 1) as f32;
-            for s in 0..2 {
-                for l in 0..4 {
-                    let b = ff * (0.35 + 0.65 * l as f32 / 3.0);
-                    self.pal.push(if f == 0 {
-                        space(bg)
-                    } else {
-                        Cell::new(CH[s][l], scale(cols[s], 0.15 + 0.85 * b), lerp(bg, scale(cols[s], 0.16), ff))
-                    });
+            for col in cols {
+                for (l, &ch) in CH.iter().enumerate() {
+                    let b = ff * (0.45 + 0.55 * l as f32 / (SP_S - 1) as f32);
+                    self.pal.push(if f == 0 { space(bg) } else { Cell::new(ch, scale(col, 0.62 * b), lerp(bg, scale(col, 0.1), ff)) });
                 }
             }
         }
@@ -670,16 +825,19 @@ impl Effect for Spiral {
     }
 
     fn step(&mut self, g: &mut Grid, cx: &mut Ctx) {
+        if self.pace.due(cx.dt).is_none() {
+            return;
+        }
         if self.base.len() != g.cells.len() {
             return;
         }
-        let off = cx.t * 0.22;
+        let off = cx.t * 0.12;
         for (i, c) in g.cells.iter_mut().enumerate() {
             let f = fract(self.base[i] - off) * 2.0;
             let s = f as usize & 1; // który pas
             let tri = 1.0 - (fract(f) * 2.0 - 1.0).abs(); // 0 na brzegu pasa, 1 w środku
-            let l = ((tri * 3.999) as usize).min(3);
-            *c = self.pal[self.fade[i] as usize * 8 + s * 4 + l];
+            let l = ((tri * SP_S as f32) as usize).min(SP_S - 1);
+            *c = self.pal[(self.fade[i] as usize * 2 + s) * SP_S + l];
         }
     }
 }
@@ -692,8 +850,19 @@ const KT: usize = 128; // rozmiar tekstury
 const KH: usize = 12; // odcienie
 const KV: usize = 8; // jasności
 
+const KA_COLORS: [ColorSlot; 6] = [
+    slot("glass1", "Szkiełka 1", 0xff8095),
+    slot("glass2", "Szkiełka 2", 0xffd980),
+    slot("glass3", "Szkiełka 3", 0x80ffdf),
+    slot("glass4", "Szkiełka 4", 0x80bbff),
+    slot("glass5", "Szkiełka 5", 0xca80ff),
+    slot("bg", "Tło", 0x050408),
+];
+
 #[derive(Default)]
 struct Kaleido {
+    pace: Pace,
+    col: [u32; 6],
     lut: Lut,
     rad: Vec<f32>,
     ang: Vec<f32>,
@@ -704,23 +873,48 @@ struct Kaleido {
 }
 
 pub fn kaleidoscope() -> Box<dyn Effect> {
-    Box::new(Kaleido::default())
+    Box::new(Kaleido { col: defaults(&KA_COLORS), ..Default::default() })
 }
 
 impl Effect for Kaleido {
+    color_api!(KA_COLORS);
+
     fn init(&mut self, g: &mut Grid, _cx: &mut Ctx) {
+        self.pace = Pace::ready();
         let (w, h) = (g.cols, g.rows);
         if self.th.is_empty() {
-            // kafelkowane tekstury: odcień (wolny szum) i jasność (kontrastowe plamy)
+            // kafelkowana tekstura "szkiełek": komórki Voronoi z losowym odcieniem
+            // i jasnością, ciemne szczeliny na granicach
+            const NP: usize = 46;
+            let kt = KT as f32;
+            let pts: Vec<(f32, f32, u32)> = (0..NP as i32)
+                .map(|i| {
+                    let hs = hash2(i, 977);
+                    ((hs & 0xFFFF) as f32 / 65536.0 * kt, (hs >> 16) as f32 / 65536.0 * kt, hash2(i, 31))
+                })
+                .collect();
             self.th = Vec::with_capacity(KT * KT);
             self.tv = Vec::with_capacity(KT * KT);
             for j in 0..KT {
                 for i in 0..KT {
-                    let (u, v) = (i as f32 / KT as f32, j as f32 / KT as f32);
-                    let hv = tfbm(u * 4.0, v * 4.0, 4, 2, 11);
-                    self.th.push(((fract(hv * 2.2) * KH as f32) as usize).min(KH - 1) as u8);
-                    let vv = smooth(0.38, 0.68, tfbm(u * 8.0, v * 8.0, 8, 3, 23));
-                    self.tv.push((vv * (KV - 1) as f32).round() as u8);
+                    let (mut d1, mut d2, mut best) = (f32::MAX, f32::MAX, 0u32);
+                    for &(px, py, hs) in &pts {
+                        let dx = (i as f32 + 0.5 - px).abs();
+                        let dy = (j as f32 + 0.5 - py).abs();
+                        let (dx, dy) = (dx.min(kt - dx), dy.min(kt - dy));
+                        let d = (dx * dx + dy * dy).sqrt();
+                        if d < d1 {
+                            d2 = d1;
+                            d1 = d;
+                            best = hs;
+                        } else if d < d2 {
+                            d2 = d;
+                        }
+                    }
+                    let base = 3 + (best >> 8) % (KV as u32 - 3); // 3..KV-1
+                    let v = if d2 - d1 < 1.5 { 0 } else { (base as f32 * (1.0 - 0.35 * (d1 / 18.0).min(1.0))).round() as u8 };
+                    self.tv.push(v.min(KV as u8 - 1));
+                    self.th.push((best % KH as u32) as u8);
                 }
             }
         }
@@ -733,25 +927,35 @@ impl Effect for Kaleido {
                 let dx = x as f32 + 0.5 - w as f32 * 0.5;
                 let dy = (y as f32 + 0.5 - h as f32 * 0.5) * ASPECT;
                 let r = (dx * dx + dy * dy).sqrt() / r0;
-                self.rad.push(r * 36.0);
+                self.rad.push(r * 48.0);
                 self.ang.push(dy.atan2(dx));
                 self.vig.push(1.0 - 0.6 * smooth(0.85, 2.0, r));
             }
         }
-        let bg = 0x050408;
-        const CH: [char; KV] = [' ', '.', '·', ':', '+', '*', '•', '●'];
+        let bg = self.col[5];
+        const CH: [char; KV] = [' ', '.', '·', ':', '+', '*', '#', '%'];
         self.pal = Vec::with_capacity(KH * KV);
         for hi in 0..KH {
+            // KH odcieni szkiełek: cykliczne przejście przez 5 kolorów użytkownika
+            let pos = hi as f32 * 5.0 / KH as f32;
+            let k = pos as usize;
+            let glass = lerp(self.col[k % 5], self.col[(k + 1) % 5], fract(pos));
             for vi in 0..KV {
                 let b = vi as f32 / (KV - 1) as f32;
-                let hue = 20.0 + hi as f32 * 360.0 / KH as f32;
-                self.pal.push(if vi == 0 { space(bg) } else { Cell::new(CH[vi], hsv(hue, 0.55, 0.25 + 0.6 * b), bg) });
+                self.pal.push(if vi == 0 {
+                    space(bg)
+                } else {
+                    Cell::new(CH[vi], scale(glass, 0.28 + 0.57 * b), lerp(bg, scale(glass, 0.05 + 0.13 * b), 0.85))
+                });
             }
         }
         clear(g, bg);
     }
 
     fn step(&mut self, g: &mut Grid, cx: &mut Ctx) {
+        if self.pace.due(cx.dt).is_none() {
+            return;
+        }
         if self.rad.len() != g.cells.len() {
             return;
         }
@@ -795,31 +999,35 @@ struct Hx {
     gap: f32,
     dim: f32,
     seed: i32,
+    rungs: bool,
 }
+
+const DNA_COLORS: [ColorSlot; 6] = [
+    slot("strand1", "Nić 1 i litera C", 0x5ea6e8),
+    slot("strand2", "Nić 2", 0xc47ad8),
+    slot("base_a", "Litera A", 0x6cc47a),
+    slot("base_t", "Litera T", 0xe07070),
+    slot("base_g", "Litera G", 0xe0c060),
+    slot("bg", "Tło", 0x040912),
+];
 
 #[derive(Default)]
 struct Dna {
+    pace: Pace,
+    col: [u32; 6],
     bg: Vec<Cell>,
     hx: Vec<Hx>,
     ya: Vec<f32>,
 }
 
 pub fn dna() -> Box<dyn Effect> {
-    Box::new(Dna::default())
+    Box::new(Dna { col: defaults(&DNA_COLORS), ..Default::default() })
 }
 
 const BASES: [(char, char); 4] = [('A', 'T'), ('T', 'A'), ('G', 'C'), ('C', 'G')];
 
-fn base_col(c: char) -> u32 {
-    match c {
-        'A' => 0x6cc47a,
-        'T' => 0xe07070,
-        'G' => 0xe0c060,
-        _ => 0x6aa2ea,
-    }
-}
-
 impl Dna {
+
     fn draw(&mut self, g: &mut Grid, hx_i: usize, t: f32) {
         let (w, h) = (g.cols, g.rows);
         let hx = &self.hx[hx_i];
@@ -830,9 +1038,16 @@ impl Dna {
         for x in 0..=w {
             self.ya[x] = (( x as f32 - 0.5 + s0) * k + sp).sin();
         }
-        let col_a = 0x5ea6e8;
-        let col_b = 0xc47ad8;
-        const DEP: [char; 5] = ['.', '·', 'o', 'O', '●'];
+        let cl = self.col;
+        let (col_a, col_b) = (cl[0], cl[1]);
+        // kolory liter (C – rozjaśniony kolor nici 1)
+        let bcol = |c: char| match c {
+            'A' => cl[2],
+            'T' => cl[3],
+            'G' => cl[4],
+            _ => lerp(col_a, 0xffffff, 0.06),
+        };
+        const DEP: [char; 5] = ['•', '•', '●', '●', '●'];
         let put = |g: &mut Grid, x: usize, y: i32, ch: char, fg: u32| {
             if y >= 0 && (y as usize) < h {
                 let i = y as usize * w + x;
@@ -842,7 +1057,7 @@ impl Dna {
         let strand = |g: &mut Grid, x: usize, y0: f32, y1: f32, z: f32, col: u32| {
             let (lo, hi) = (y0.min(y1).round() as i32, y0.max(y1).round() as i32);
             let zi = (((z + 1.0) * 0.5 * 4.0).round() as usize).min(4);
-            let br = dim * (0.3 + 0.7 * zi as f32 / 4.0);
+            let br = dim * (0.42 + 0.58 * zi as f32 / 4.0);
             for y in lo..=hi {
                 put(g, x, y, DEP[zi], scale(col, br));
             }
@@ -860,7 +1075,7 @@ impl Dna {
             } else {
                 strand(g, x, a0, a1, cs, col_a);
             }
-            if (s / hx.gap).floor() > ((s - 1.0) / hx.gap).floor() {
+            if hx.rungs && (s / hx.gap).floor() > ((s - 1.0) / hx.gap).floor() {
                 let n = (s / hx.gap).floor() as i32;
                 let pair = BASES[(hash2(n, hx.seed) & 3) as usize];
                 let (top, bot) = if ya < yb { (pair.0, pair.1) } else { (pair.1, pair.0) };
@@ -871,7 +1086,7 @@ impl Dna {
                         let (bc, up) = if y <= mid { (top, true) } else { (bot, false) };
                         let letter = (up && y == yt + 1) || (!up && y == ybm - 1);
                         let br = dim * if letter { 0.95 } else { 0.45 };
-                        put(g, x, y, if letter { bc } else { '│' }, scale(base_col(bc), br));
+                        put(g, x, y, if letter { bc } else { '│' }, scale(bcol(bc), br));
                     }
                 }
             }
@@ -885,33 +1100,40 @@ impl Dna {
 }
 
 impl Effect for Dna {
+    color_api!(DNA_COLORS);
+
     fn init(&mut self, g: &mut Grid, _cx: &mut Ctx) {
+        self.pace = Pace::ready();
         let (w, h) = (g.cols, g.rows);
         let hf = h as f32;
         self.bg = Vec::with_capacity(w * h);
         for y in 0..h {
-            let bgc = lerp(0x040912, 0x07101e, quant(y as f32 / hf.max(1.0), 8));
+            let bgc = lerp(self.col[5], scale(self.col[5], 1.7), quant(y as f32 / hf.max(1.0), 8));
+            let dot = lerp(self.col[5], self.col[0], 0.13);
             for x in 0..w {
                 let hs = hash2(x as i32, y as i32 + 7000);
-                self.bg.push(if hs % 97 == 0 { Cell::new('·', 0x16253a, bgc) } else { space(bgc) });
+                self.bg.push(if hs % 97 == 0 { Cell::new('·', dot, bgc) } else { space(bgc) });
             }
         }
         self.ya = vec![0.0; w + 1];
-        // dwie słabsze helisy w tle i jedna główna
-        let mk = |cy: f32, amp: f32, spin: f32, drift: f32, dim: f32, seed: i32| {
+        // dwie słabe helisy w tle (bez szczebli) i jedna główna
+        let mk = |cy: f32, amp: f32, spin: f32, drift: f32, dim: f32, seed: i32, rungs: bool| {
             let amp = amp.max(1.0);
             let lam = (amp * ASPECT * 2.0 * 1.25).max(8.0);
-            Hx { cy, amp, k: TAU / lam, spin, drift, gap: (lam / 10.0).max(2.0), dim, seed }
+            Hx { cy, amp, k: TAU / lam, spin, drift, gap: (lam / 10.0).max(2.0), dim, seed, rungs }
         };
         self.hx = vec![
-            mk(hf * 0.2, hf * 0.09, 0.35, 0.8, 0.32, 3),
-            mk(hf * 0.8, hf * 0.09, 0.3, 0.6, 0.32, 5),
-            mk(hf * 0.5 - 0.5, hf * 0.27, 0.6, 1.6, 1.0, 1),
+            mk(hf * 0.2, hf * 0.1, -0.35, 0.7, 0.22, 3, false),
+            mk(hf * 0.8, hf * 0.1, 0.3, 0.5, 0.22, 5, false),
+            mk(hf * 0.5 - 0.5, hf * 0.27, 0.6, 1.6, 1.0, 1, true),
         ];
         g.cells.copy_from_slice(&self.bg);
     }
 
     fn step(&mut self, g: &mut Grid, cx: &mut Ctx) {
+        if self.pace.due(cx.dt).is_none() {
+            return;
+        }
         if self.bg.len() != g.cells.len() || self.ya.len() != g.cols + 1 {
             return;
         }
@@ -926,8 +1148,19 @@ impl Effect for Dna {
 // Oscyloskop
 // ===========================================================================
 
+const SC_COLORS: [ColorSlot; 5] = [
+    slot("trace", "Ślad", 0x3cb456),
+    slot("core", "Ślad – najjaśniejszy", 0x9cf0a4),
+    slot("grid", "Siatka", 0x174a28),
+    slot("text", "Opis", 0x2a6a3a),
+    slot("bg", "Tło", 0x020604),
+];
+
 #[derive(Default)]
 struct Scope {
+    pace: Pace,
+    col: [u32; 5],
+    lv: [u32; 8], // kolory poziomów poświaty
     bg: Vec<Cell>,
     inten: Vec<f32>,
     chs: Vec<char>,
@@ -935,16 +1168,24 @@ struct Scope {
 }
 
 pub fn oscilloscope() -> Box<dyn Effect> {
-    Box::new(Scope::default())
+    Box::new(Scope { col: defaults(&SC_COLORS), ..Default::default() })
 }
 
 const SC_RATIOS: [(f32, f32); 7] = [(3.0, 2.0), (5.0, 4.0), (1.0, 2.0), (4.0, 3.0), (2.0, 3.0), (3.0, 5.0), (1.0, 3.0)];
-const SC_BG: u32 = 0x020604;
-
 impl Effect for Scope {
+    color_api!(SC_COLORS);
+
     fn init(&mut self, g: &mut Grid, _cx: &mut Ctx) {
+        self.pace = Pace::ready();
         let (w, h) = (g.cols, g.rows);
-        self.bg = vec![space(SC_BG); w * h];
+        let [trace, core, grid, text, bg] = self.col;
+        // poziomy poświaty: tło → ślad → najjaśniejszy
+        const F: [f32; 7] = [0.2, 0.33, 0.48, 0.66, 1.0, 0.4, 1.0];
+        for (l, &f) in F.iter().enumerate() {
+            self.lv[l + 1] = if l < 5 { lerp(bg, trace, f) } else { lerp(trace, core, f) };
+        }
+        self.lv[0] = bg;
+        self.bg = vec![space(bg); w * h];
         self.inten = vec![0.0; w * h];
         self.chs = vec!['·'; w * h];
         // siatka 10×8 działek
@@ -953,71 +1194,72 @@ impl Effect for Scope {
         let (aw, ah) = (dw * 10, dh * 8);
         let x0 = (w as i32 - aw) / 2;
         let y0 = (h as i32 - ah) / 2 - if h > 12 { 1 } else { 0 };
-        self.area = [x0 as f32 + aw as f32 * 0.5, y0 as f32 + ah as f32 * 0.5, aw as f32 * 0.42, ah as f32 * 0.42];
+        self.area = [x0 as f32 + aw as f32 * 0.5, y0 as f32 + ah as f32 * 0.5, aw as f32 * 0.36, ah as f32 * 0.4];
         let mut bgg = Grid { cols: w, rows: h, cells: std::mem::take(&mut self.bg) };
-        let (cg, ca, cf) = (0x0e2a18, 0x174a28, 0x1c4028);
+        let (cg, ca, cf) = (lerp(bg, grid, 0.55), grid, lerp(bg, grid, 0.85));
         for gy in 0..=8 {
             for gx in 0..=10 {
                 let (x, y) = (x0 + gx * dw, y0 + gy * dh);
                 // kropkowane linie siatki
                 if gx < 10 {
                     for i in (2..dw).step_by(2) {
-                        bgg.set(x + i, y, Cell::new('·', cg, SC_BG));
+                        bgg.set(x + i, y, Cell::new('·', cg, bg));
                     }
                 }
                 if gy < 8 {
                     for i in 1..dh {
-                        bgg.set(x, y + i, Cell::new('·', cg, SC_BG));
+                        bgg.set(x, y + i, Cell::new('·', cg, bg));
                     }
                 }
-                bgg.set(x, y, Cell::new('+', ca, SC_BG));
+                bgg.set(x, y, Cell::new('+', ca, bg));
             }
         }
         // osie środkowe z drobnymi podziałkami
         let (mx, my) = (x0 + 5 * dw, y0 + 4 * dh);
         for i in 0..aw {
             if i % dw != 0 && (i * 5) % dw < 5 {
-                bgg.set(x0 + i, my, Cell::new('+', cg, SC_BG));
+                bgg.set(x0 + i, my, Cell::new('+', cg, bg));
             }
         }
         for i in 0..ah {
             if i % dh != 0 {
-                bgg.set(mx, y0 + i, Cell::new('+', cg, SC_BG));
+                bgg.set(mx, y0 + i, Cell::new('+', cg, bg));
             }
         }
         // ramka i opis
         for x in x0..=x0 + aw {
-            bgg.set(x, y0 - 1, Cell::new('─', cf, SC_BG));
-            bgg.set(x, y0 + ah + 1, Cell::new('─', cf, SC_BG));
+            bgg.set(x, y0 - 1, Cell::new('─', cf, bg));
+            bgg.set(x, y0 + ah + 1, Cell::new('─', cf, bg));
         }
         for y in y0..=y0 + ah {
-            bgg.set(x0 - 2, y, Cell::new('│', cf, SC_BG));
-            bgg.set(x0 + aw + 2, y, Cell::new('│', cf, SC_BG));
+            bgg.set(x0 - 2, y, Cell::new('│', cf, bg));
+            bgg.set(x0 + aw + 2, y, Cell::new('│', cf, bg));
         }
         for x in [x0 - 2, x0 + aw + 2] {
-            bgg.set(x, y0 - 1, Cell::new('─', cf, SC_BG));
-            bgg.set(x, y0 + ah + 1, Cell::new('─', cf, SC_BG));
+            bgg.set(x, y0 - 1, Cell::new('─', cf, bg));
+            bgg.set(x, y0 + ah + 1, Cell::new('─', cf, bg));
         }
-        bgg.set(x0 - 2, y0 - 1, Cell::new('┌', cf, SC_BG));
-        bgg.set(x0 + aw + 2, y0 - 1, Cell::new('┐', cf, SC_BG));
-        bgg.set(x0 - 2, y0 + ah + 1, Cell::new('└', cf, SC_BG));
-        bgg.set(x0 + aw + 2, y0 + ah + 1, Cell::new('┘', cf, SC_BG));
+        bgg.set(x0 - 2, y0 - 1, Cell::new('┌', cf, bg));
+        bgg.set(x0 + aw + 2, y0 - 1, Cell::new('┐', cf, bg));
+        bgg.set(x0 - 2, y0 + ah + 1, Cell::new('└', cf, bg));
+        bgg.set(x0 + aw + 2, y0 + ah + 1, Cell::new('┘', cf, bg));
         let label = "CH1 0.5V/div   CH2 0.5V/div   X-Y   2ms/div";
         if (aw as usize) > label.len() + 4 && h > 12 {
-            bgg.put_str(x0, y0 + ah + 2, label, 0x2a6a3a, SC_BG);
+            bgg.put_str(x0, y0 + ah + 2, label, text, bg);
         }
         self.bg = bgg.cells;
         g.cells.copy_from_slice(&self.bg);
     }
 
     fn step(&mut self, g: &mut Grid, cx: &mut Ctx) {
+        let Some(pdt) = self.pace.due(cx.dt) else { return };
         let (w, h) = (g.cols, g.rows);
         if self.bg.len() != w * h {
             return;
         }
         let t = cx.t;
         // poświata fosforu gaśnie wykładniczo
-        let decay = (-cx.dt / 0.45).exp();
+        let decay = (-pdt / 0.35).exp();
         for v in self.inten.iter_mut() {
             *v *= decay;
         }
@@ -1043,18 +1285,18 @@ impl Effect for Scope {
             if x >= 0 && y >= 0 && x < wi && y < hi {
                 let i = (y * wi + x) as usize;
                 self.inten[i] = 1.0;
-                self.chs[i] = slope_ch(ax * fa * ca as f32, -ay * fb * cb as f32 / ASPECT);
+                self.chs[i] = slope_ch(ax * fa * ca as f32, -ay * fb * cb as f32);
             }
             (ca, sa) = (ca * dca - sa * dsa, sa * dca + ca * dsa);
             (cb, sb) = (cb * dcb - sb * dsb, sb * dcb + cb * dsb);
         }
-        const LV: [u32; 8] = [0, 0x0f3a1c, 0x16572a, 0x1f7a38, 0x2fa04c, 0x52c26a, 0x8ee09a, 0xc8f8cc];
+        let bg = self.col[4];
         for (i, c) in g.cells.iter_mut().enumerate() {
             let l = (self.inten[i] * 7.99) as usize;
             *c = if l == 0 {
                 self.bg[i]
             } else {
-                Cell::new(if l >= 3 { self.chs[i] } else { '·' }, LV[l], SC_BG)
+                Cell::new(if l >= 5 { self.chs[i] } else { '·' }, self.lv[l], bg)
             };
         }
     }
@@ -1066,24 +1308,46 @@ impl Effect for Scope {
 
 const MB_X: f64 = -0.743643887037151;
 const MB_Y: f64 = 0.13182590420533;
-const MB_START: f64 = 1.6;
-const MB_END: f64 = 1.5e-12;
-const MB_RATE: f64 = 0.09; // tempo zoomu (1/s)
-const MB_PASS: f32 = 0.5; // minimalny czas jednego przebiegu (s)
+const MB_START: f64 = 2.2; // połowa szerokości kadru na starcie
+const MB_END: f64 = 1.5e-12; // tu kończy się precyzja f64 – restart
+const MB_RATE: f64 = 0.07; // tempo zoomu (1/s), wolniej gdy obliczenia nie nadążają
+const MB_KEY: f64 = 0.92; // skala kolejnej klatki kluczowej względem bieżącej
 const MB_P: usize = 48;
+const MB_IN: u8 = 255; // komórka wewnątrz zbioru
+
+const MB_COLORS: [ColorSlot; 6] = [
+    slot("c1", "Kolor 1", 0x15346e),
+    slot("c2", "Kolor 2", 0x2a7a9a),
+    slot("c3", "Kolor 3", 0xc8bc94),
+    slot("c4", "Kolor 4", 0xc07a36),
+    slot("c5", "Kolor 5", 0x6a2236),
+    slot("bg", "Tło", 0x070c22),
+];
 
 #[derive(Default)]
 struct Mandel {
-    order: Vec<u32>,
+    col: [u32; 6],
+    inside: u32, // kolor wnętrza zbioru
+    cur: Vec<u8>, // gotowa klatka kluczowa (indeksy palety) w skali s_cur
+    nxt: Vec<u8>, // liczona progresywnie klatka w skali s_nxt
+    mx: Vec<u16>, // odwzorowanie kolumn / wierszy ekranu na klatkę kluczową
+    my: Vec<u16>,
+    s_cur: f64,
+    s_nxt: f64,
+    s_view: f64,
     pos: usize,
-    scale: f64,
     iters: u32,
-    pass_t0: f32,
+    base: f32,   // najmniejsza gładka liczba iteracji poprzedniej klatki (baza kolorów)
+    min_mu: f32, // ...i liczonej
+    t_now: f32,
+    t_begin: f32, // początek liczenia klatki kluczowej
+    t_done: f32,  // koniec liczenia (< 0: jeszcze liczona)
+    rate: f64,    // bieżące tempo zoomu (wolniejsze, gdy obliczenia nie nadążają)
     pal: Vec<Cell>,
 }
 
 pub fn mandelbrot() -> Box<dyn Effect> {
-    Box::new(Mandel::default())
+    Box::new(Mandel { col: defaults(&MB_COLORS), ..Default::default() })
 }
 
 /// Gładka liczba iteracji; wartość ujemna = punkt należy do zbioru.
@@ -1119,36 +1383,38 @@ fn mandel(cr: f64, ci: f64, max: u32, eps: f64) -> f32 {
 }
 
 impl Mandel {
-    fn start_pass(&mut self, t: f32, scale: f64) {
-        self.scale = scale;
+    fn begin(&mut self, scale: f64) {
+        self.s_nxt = scale;
+        // limit iteracji rośnie z zoomem i z najmniejszą liczbą iteracji w kadrze
         let depth = (MB_START / scale).log2().max(0.0);
-        self.iters = (96.0 + 52.0 * depth).min(3200.0) as u32;
+        let by_base = if scale < self.s_cur { 3.0 * self.base as f64 + 300.0 } else { 0.0 };
+        self.iters = (96.0 + 52.0 * depth).max(by_base).min(5000.0) as u32;
         self.pos = 0;
-        self.pass_t0 = t;
+        self.min_mu = f32::MAX;
+        self.t_begin = self.t_now;
+        self.t_done = -1.0;
     }
 
-    /// Liczy kolejne piksele przebiegu (w kolejności z przeplotem) do limitu czasu / wierszy.
-    fn render(&mut self, g: &mut Grid, deadline: Option<Instant>, max_rows: usize) {
-        let (w, h) = (g.cols, g.rows);
-        let total = self.order.len() * w;
-        let end = (self.pos + max_rows * w).min(total);
-        let px = 2.0 * self.scale / w as f64;
-        let eps = (px * 1e-3).max(1e-17);
-        let pk = 1.0 / (1.0 + 0.04 * (MB_START / self.scale).log2().max(0.0)) as f32;
-        while self.pos < end {
-            let (k, x) = (self.pos / w, self.pos % w);
-            let y = self.order[k] as usize;
+    /// Liczy kolejne piksele klatki `nxt` do limitu czasu; true = gotowa.
+    fn compute(&mut self, w: usize, h: usize, deadline: Option<Instant>) -> bool {
+        let total = w * h;
+        let px = 2.0 * self.s_nxt / w as f64;
+        // tolerancja wykrywania cyklu: drobny ułamek komórki (niewidoczny przy tej rozdzielczości)
+        let eps = (px * 0.02).max(1e-17);
+        while self.pos < total {
+            let (x, y) = (self.pos % w, self.pos / w);
             let cr = MB_X + (x as f64 + 0.5 - w as f64 * 0.5) * px;
             let ci = MB_Y - (y as f64 + 0.5 - h as f64 * 0.5) * px * ASPECT as f64;
             let mu = mandel(cr, ci, self.iters, eps);
-            g.cells[y * w + x] = if mu < 0.0 {
-                space(0x010204)
+            self.nxt[self.pos] = if mu < 0.0 {
+                MB_IN
             } else {
-                let p = (mu.max(0.0) + 1.0).sqrt() * 5.0 * pk + 2.0;
-                self.pal[(p as usize) % MB_P]
+                // kolor względem najdalszego punktu kadru: tło ciemne, pasma ku brzegowi zbioru
+                self.min_mu = self.min_mu.min(mu);
+                (((mu - self.base).max(0.0).ln_1p() * 9.0) as usize % MB_P) as u8
             };
             self.pos += 1;
-            if self.pos & 15 == 0 {
+            if self.pos & 7 == 0 {
                 if let Some(d) = deadline {
                     if Instant::now() >= d {
                         break;
@@ -1156,53 +1422,107 @@ impl Mandel {
                 }
             }
         }
+        self.pos >= total
+    }
+
+    /// Klatka `nxt` staje się bieżącą; zaczyna się liczenie kolejnej.
+    fn swap(&mut self) {
+        // tempo zoomu tak, by kolejna klatka kluczowa zdążyła się policzyć
+        let took = (self.t_done - self.t_begin).max(0.05) as f64;
+        self.rate = MB_RATE.min(-MB_KEY.ln() / took * 0.85);
+        std::mem::swap(&mut self.cur, &mut self.nxt);
+        self.s_cur = self.s_nxt;
+        self.s_view = self.s_cur;
+        if self.min_mu < f32::MAX {
+            self.base = self.min_mu;
+        }
+        let s = self.s_cur * MB_KEY;
+        self.begin(if s < MB_END { MB_START } else { s });
     }
 }
 
 impl Effect for Mandel {
-    fn init(&mut self, g: &mut Grid, cx: &mut Ctx) {
-        let h = g.rows;
-        self.order.clear();
-        for s in [0, 4, 2, 6, 1, 5, 3, 7] {
-            self.order.extend((s..h).step_by(8).map(|y| y as u32));
-        }
-        // cykliczna paleta: granat → turkus → kremowy → bursztyn → bordo
-        let stops = [(0.0, 0x0c1a44), (0.22, 0x1f6090), (0.42, 0x7cc0b4), (0.52, 0xe6dcb0), (0.66, 0xd88a3c), (0.82, 0x7a2840), (1.0, 0x0c1a44)];
-        const CH: [char; 8] = ['.', ':', '-', '=', '+', '*', '#', '%'];
+    color_api!(MB_COLORS);
+
+    fn init(&mut self, g: &mut Grid, _cx: &mut Ctx) {
+        let (w, h) = (g.cols, g.rows);
+        self.cur = vec![MB_IN; w * h];
+        self.nxt = vec![MB_IN; w * h];
+        self.mx = vec![0; w];
+        self.my = vec![0; h];
+        // cykliczna paleta: tło (ciemny granat) → niebieski → turkus → krem → bursztyn → bordo → tło
+        let [c1, c2, c3, c4, c5, bg] = self.col;
+        let stops = [(0.0, bg), (0.18, c1), (0.36, c2), (0.5, lerp(c2, c3, 0.5)), (0.58, c3), (0.7, c4), (0.84, c5), (1.0, bg)];
+        self.inside = scale(bg, 0.15);
+        const CH: [char; 8] = ['.', '.', ':', ';', '+', '*', '%', '#'];
         self.pal = (0..MB_P)
             .map(|i| {
-                let fg = gradient(&stops, i as f32 / MB_P as f32);
+                let fg = scale(gradient(&stops, i as f32 / MB_P as f32), 0.88);
                 let l = color::luminance(fg);
-                let ch = CH[((l * 1.4 * 7.0) as usize).min(7)];
-                Cell::new(ch, fg, scale(fg, 0.16))
+                let ch = CH[((l * 1.5 * 7.0) as usize).min(7)];
+                Cell::new(ch, fg, scale(fg, 0.15))
             })
             .collect();
-        // pierwszy obraz liczony od razu w całości
-        self.start_pass(cx.t, MB_START);
-        self.render(g, None, h);
+        // pierwsza klatka od razu w całości (dwa razy: drugi raz z ustaloną bazą kolorów)
+        self.base = 0.0;
+        self.s_cur = MB_START;
+        self.t_now = 0.0;
+        self.begin(MB_START);
+        self.compute(w, h, None);
+        self.base = self.min_mu.min(1e6);
+        self.begin(MB_START);
+        self.compute(w, h, None);
+        self.t_done = 0.0;
+        self.swap();
+        self.rate = MB_RATE;
+        self.step_view(g);
     }
 
     fn step(&mut self, g: &mut Grid, cx: &mut Ctx) {
         let (w, h) = (g.cols, g.rows);
-        if self.order.len() != h || self.pal.is_empty() {
+        if self.cur.len() != w * h || self.mx.len() != w || self.my.len() != h {
             return;
         }
-        let t = cx.t;
-        if self.pos >= self.order.len() * w {
-            let el = t - self.pass_t0;
-            if el < MB_PASS {
-                return;
-            }
-            let mut s = self.scale * (-MB_RATE * el as f64).exp().max(0.8);
-            if s < MB_END {
-                s = MB_START; // koniec precyzji f64 – od nowa
-            }
-            self.start_pass(t, s);
+        self.t_now = cx.t;
+        // obliczenia kolejnej klatki kluczowej w limicie czasu na klatkę
+        let budget = (cx.dt * 4200.0).clamp(25.0, 1000.0) as u64;
+        let done = self.compute(w, h, Some(Instant::now() + Duration::from_micros(budget)));
+        if done && self.t_done < 0.0 {
+            self.t_done = self.t_now;
         }
-        // przebieg rozłożony na co najmniej MB_PASS sekund, limit czasu na klatkę
-        let rows = ((h as f32 * cx.dt / MB_PASS).ceil() as usize).max(1);
-        let budget = (cx.dt * 3500.0).clamp(120.0, 900.0) as u64;
-        self.render(g, Some(Instant::now() + Duration::from_micros(budget)), rows);
+        // płynny zoom; czeka na klatkę kluczową, jeśli obliczenia nie nadążają
+        let restart = self.s_nxt > self.s_cur;
+        let target = self.s_view * (-self.rate * cx.dt as f64).exp();
+        if done && (restart || target <= self.s_nxt) {
+            self.swap();
+        } else if !restart {
+            self.s_view = target.max(self.s_nxt);
+        }
+        self.step_view(g);
+    }
+}
+
+impl Mandel {
+    /// Bieżąca klatka kluczowa przeskalowana do skali widoku (najbliższy sąsiad).
+    fn step_view(&mut self, g: &mut Grid) {
+        let (w, h) = (g.cols, g.rows);
+        let k = (self.s_view / self.s_cur).min(1.0);
+        let (cx, cy) = (w as f64 * 0.5, h as f64 * 0.5);
+        for (x, m) in self.mx.iter_mut().enumerate() {
+            *m = ((cx + (x as f64 + 0.5 - cx) * k) as usize).min(w - 1) as u16;
+        }
+        for (y, m) in self.my.iter_mut().enumerate() {
+            *m = ((cy + (y as f64 + 0.5 - cy) * k) as usize).min(h - 1) as u16;
+        }
+        let inside = space(self.inside);
+        for y in 0..h {
+            let src = &self.cur[self.my[y] as usize * w..][..w];
+            let row = &mut g.cells[y * w..(y + 1) * w];
+            for (c, &m) in row.iter_mut().zip(&self.mx) {
+                let i = src[m as usize];
+                *c = if i == MB_IN { inside } else { self.pal[i as usize] };
+            }
+        }
     }
 }
 
@@ -1212,10 +1532,22 @@ impl Effect for Mandel {
 
 const SW_M: u32 = 1 << 24; // znacznik subpiksela gór (zasłaniają słońce)
 
+const SW_COLORS: [ColorSlot; 6] = [
+    slot("sun_top", "Słońce – góra", 0xffe08a),
+    slot("sun_bottom", "Słońce – dół", 0xe0408c),
+    slot("mountains", "Góry", 0x8a2a86),
+    slot("grid", "Siatka", 0xd04aa8),
+    slot("stars", "Gwiazdy", 0xc8c0e0),
+    slot("bg", "Tło", 0x04020c),
+];
+
 #[derive(Default)]
 struct Synth {
+    col: [u32; 6],
     bg: Vec<Cell>,
     pix: Vec<u32>, // subpiksele nieba i gór: w × 2·hz
+    cov: Vec<u8>,  // pokrycie subpiksela tarczą słońca 0..4 (wygładzone brzegi)
+    sunc: Vec<u32>, // kolor słońca w każdym wierszu subpikseli
     hz: usize,
     sun: [f32; 3],
     sbox: [usize; 4],
@@ -1224,15 +1556,12 @@ struct Synth {
 }
 
 pub fn synthwave() -> Box<dyn Effect> {
-    Box::new(Synth::default())
-}
-
-/// Kolor słońca: `v` = -1 (góra) … 0,35 (horyzont).
-fn sun_col(v: f32) -> u32 {
-    gradient(&[(0.0, 0xffe08a), (0.4, 0xffa262), (0.75, 0xff5c8a), (1.0, 0xe0408c)], (v + 1.0) / 1.35)
+    Box::new(Synth { col: defaults(&SW_COLORS), ..Default::default() })
 }
 
 impl Effect for Synth {
+    color_api!(SW_COLORS);
+
     fn init(&mut self, g: &mut Grid, cx: &mut Ctx) {
         let (w, h) = (g.cols, g.rows);
         let wf = w as f32;
@@ -1243,28 +1572,42 @@ impl Effect for Synth {
         let r = (phf * 0.62).min(wf * 0.2).max(1.0);
         let (scx, scy) = (wf * 0.5, phf - r * 0.35);
         self.sun = [scx, scy, r];
+        let [sun_t, sun_b, mnt, grid, star, bg] = self.col;
+        // słońce: gradient góra → dół (v = -1 … 0,35), pokrycie tarczy liczone raz
+        let sun_stops = [(0.0, sun_t), (0.4, vivid_mix(sun_t, sun_b, 0.4, 0.6)), (0.75, vivid_mix(sun_t, sun_b, 0.75, 0.6)), (1.0, sun_b)];
+        self.sunc = (0..ph).map(|py| scale(gradient(&sun_stops, ((py as f32 + 0.5 - scy) / r + 1.0) / 1.35), 0.9)).collect();
+        self.cov = (0..w * ph)
+            .map(|i| {
+                let (dx, dy) = ((i % w) as f32 + 0.5 - scx, (i / w) as f32 + 0.5 - scy);
+                (quant((r - (dx * dx + dy * dy).sqrt() + 0.5).clamp(0.0, 1.0), 5) * 4.0).round() as u8
+            })
+            .collect();
+        let sky_stops = [(0.0, bg), (0.5, lerp(bg, grid, 0.06)), (0.82, lerp(bg, grid, 0.16)), (1.0, lerp(bg, grid, 0.27))];
+        let glow_c = lerp(bg, sun_b, 0.45);
+        let (mb_fill, mb_ridge, mf_fill) = (lerp(bg, mnt, 0.14), lerp(bg, mnt, 0.42), lerp(bg, mnt, 0.06));
         // góry: wyższe po bokach, niższe na środku (słońce widoczne)
         let ridge = |x: f32, seed: i32, f: f32| {
             let mut s = 0.0;
             let mut a = 1.0;
             let mut fr = f;
             for o in 0..4 {
-                s += a * (1.0 - (noise2(x * fr, 0.5, seed + o) * 2.0 - 1.0).abs());
-                a *= 0.5;
-                fr *= 2.1;
+                let r = 1.0 - (noise2(x * fr, 0.5, seed + o) * 2.0 - 1.0).abs();
+                s += a * r * r;
+                a *= 0.45;
+                fr *= 2.3;
             }
-            s / 1.875
+            s / 1.7
         };
         let mut hb = vec![0.0f32; w];
         let mut hfr = vec![0.0f32; w];
         for x in 0..w {
             let side = ((x as f32 + 0.5 - scx).abs() / (wf * 0.5)).min(1.0);
-            hb[x] = phf * (0.05 + 0.30 * side.powf(1.4)) * (0.45 + 0.55 * ridge(x as f32, 31, 0.035));
-            hfr[x] = phf * (0.02 + 0.17 * side.powf(1.8)) * (0.4 + 0.6 * ridge(x as f32, 57, 0.05));
+            hb[x] = phf * (0.04 + 0.34 * side.powf(1.3)) * (0.3 + 0.7 * ridge(x as f32 * 140.0 / wf.max(1.0), 31, 0.06));
+            hfr[x] = phf * (0.02 + 0.2 * side.powf(1.7)) * (0.3 + 0.7 * ridge(x as f32 * 140.0 / wf.max(1.0), 57, 0.09));
         }
         self.pix = vec![0; w * ph];
         for py in 0..ph {
-            let sky = gradient(&[(0.0, 0x04020c), (0.5, 0x10051f), (0.82, 0x240a36), (1.0, 0x3c1046)], py as f32 / phf);
+            let sky = gradient(&sky_stops, py as f32 / phf);
             let hgt = phf - py as f32 - 0.5;
             for x in 0..w {
                 let dx = x as f32 + 0.5 - scx;
@@ -1273,11 +1616,11 @@ impl Effect for Synth {
                 // poświata wokół słońca
                 let glow = 0.35 * (-(d - r).max(0.0) / (r * 0.6)).exp();
                 let c = if hgt <= hfr[x] {
-                    SW_M | if hgt > hfr[x] - 1.0 { 0x9a2e8e } else { 0x0d0519 }
+                    SW_M | if hgt > hfr[x] - 1.0 { mnt } else { mf_fill }
                 } else if hgt <= hb[x] {
-                    SW_M | if hgt > hb[x] - 1.0 { 0x4a1f6a } else { 0x1a0a30 }
+                    SW_M | if hgt > hb[x] - 1.0 { mb_ridge } else { mb_fill }
                 } else {
-                    lerp(sky, 0x6a1a5a, glow)
+                    lerp(sky, glow_c, glow)
                 };
                 self.pix[py * w + x] = c;
             }
@@ -1304,7 +1647,7 @@ impl Effect for Synth {
                 }
                 let p = 0.03 * (1.0 - y as f32 / hz as f32).powf(1.5);
                 if cx.rng.chance(p) {
-                    let col = cx.rng.pick(&[0xc8c0e0u32, 0xe0b0d8, 0xa8b8f0]);
+                    let col = cx.rng.pick(&[star, lerp(star, sun_b, 0.25), lerp(star, 0x8090ff, 0.25)]);
                     self.stars.push((i, cx.rng.range(0.5, 2.0), cx.rng.range(0.0, TAU), col));
                 }
             }
@@ -1314,11 +1657,11 @@ impl Effect for Synth {
         self.hc = d * 1.6;
         for y in hz..h {
             let dy = (y - hz) as f32 + 0.5;
-            let base = lerp(0x1c0628, 0x07020e, (dy / d).sqrt());
+            let base = lerp(lerp(bg, grid, 0.12), lerp(bg, grid, 0.02), (dy / d).sqrt());
             for x in 0..w {
                 let ax = ((x as f32 + 0.5 - scx).abs() / (r * 0.9)).min(1.0);
                 let refl = 0.35 * (1.0 - ax).powf(1.5) * (1.0 - dy / d).max(0.0).powi(3);
-                self.bg[y * w + x] = space(lerp(base, 0x6a1a52, quant(refl, 8)));
+                self.bg[y * w + x] = space(lerp(base, glow_c, quant(refl, 8)));
             }
         }
         let gap = wf / 9.0;
@@ -1335,14 +1678,19 @@ impl Effect for Synth {
             };
             for y in hz + 1..h {
                 let dy = (y - hz) as f32;
+                // przy horyzoncie co druga / co czwarta linia (mniej bałaganu)
+                let sp = gap * dy / d;
+                if (sp < 3.0 && kk % 2 != 0) || (sp < 1.5 && kk % 4 != 0) {
+                    continue;
+                }
                 let xa = scx + m * dy;
                 let xb = scx + m * (dy + 1.0);
                 let (lo, hi) = (xa.min(xb).round() as i32, (xa.max(xb).round() as i32 - 1).max(xa.min(xb).round() as i32));
-                let br = 0.25 + 0.75 * quant((dy / d).powf(0.7), 6);
+                let br = 0.2 + 0.8 * quant((dy / d).powf(0.9), 6);
                 for x in lo..=hi {
                     if x >= 0 && (x as usize) < w {
                         let i = y * w + x as usize;
-                        self.bg[i] = Cell::new(ch, scale(0xc8409e, br), self.bg[i].bg);
+                        self.bg[i] = Cell::new(ch, scale(grid, br * 0.95), self.bg[i].bg);
                     }
                 }
             }
@@ -1350,7 +1698,7 @@ impl Effect for Synth {
         for x in 0..w {
             let i = hz * w + x;
             if hz < h {
-                self.bg[i] = Cell::new('─', 0xd85aa8, self.bg[i].bg);
+                self.bg[i] = Cell::new('─', lerp(grid, 0xffffff, 0.06), self.bg[i].bg);
             }
         }
         g.cells.copy_from_slice(&self.bg);
@@ -1358,35 +1706,34 @@ impl Effect for Synth {
 
     fn step(&mut self, g: &mut Grid, cx: &mut Ctx) {
         let (w, h) = (g.cols, g.rows);
-        if self.bg.len() != w * h || self.pix.len() != w * 2 * self.hz {
+        if self.bg.len() != w * h || self.pix.len() != w * 2 * self.hz || self.cov.len() != self.pix.len() {
             return;
         }
         let t = cx.t;
         // 1) słońce z pasami przesuwającymi się w dół
-        let [scx, scy, r] = self.sun;
+        let [_, scy, r] = self.sun;
         let [x0, x1, y0, y1] = self.sbox;
         let band = t * 0.035;
         for y in y0..y1 {
+            // przerwy między pasami: zależą tylko od wiersza subpikseli
+            let mut lit = [false; 2];
+            for (k, l) in lit.iter_mut().enumerate() {
+                let v = ((2 * y + k) as f32 + 0.5 - scy) / r;
+                let gapw = if v < -0.3 { 0.0 } else { 0.12 + 0.45 * ((v + 0.3) / 0.65).min(1.0) };
+                *l = fract(v / 0.16 - band) >= gapw;
+            }
             for x in x0..x1 {
                 let mut sub = [0u32; 2];
                 let mut hit = false;
                 for (k, s) in sub.iter_mut().enumerate() {
-                    let py = 2 * y + k;
-                    let p = self.pix[py * w + x];
-                    if p & SW_M != 0 {
-                        *s = p & 0xFFFFFF;
-                        continue;
-                    }
-                    let dx = x as f32 + 0.5 - scx;
-                    let dy = py as f32 + 0.5 - scy;
-                    let cov = (r - (dx * dx + dy * dy).sqrt() + 0.5).clamp(0.0, 1.0);
-                    let v = dy / r;
-                    let gapw = ((v + 0.15) / 1.15).clamp(0.0, 1.0) * 0.6;
-                    if cov > 0.0 && fract(v / 0.17 - band) >= gapw {
-                        *s = lerp(p, sun_col(v), quant(cov, 4));
+                    let o = (2 * y + k) * w + x;
+                    let p = self.pix[o];
+                    let c = self.cov[o];
+                    *s = p & 0xFFFFFF;
+                    if p & SW_M == 0 && c > 0 && lit[k] {
+                        let sc = self.sunc[2 * y + k];
+                        *s = if c >= 4 { sc } else { lerp(p, sc, c as f32 * 0.25) };
                         hit = true;
-                    } else {
-                        *s = p;
                     }
                 }
                 let i = y * w + x;
@@ -1431,7 +1778,7 @@ impl Effect for Synth {
                 continue;
             }
             let br = alpha * (0.3 + 0.7 * (dy / d).min(1.0).powf(0.6));
-            let col = scale(0xd04aa8, quant(br, 8));
+            let col = scale(self.col[3], quant(br, 8));
             for c in &mut g.cells[y * w..(y + 1) * w] {
                 if c.ch == ' ' {
                     *c = Cell::new(ch, col, c.bg);
@@ -1447,55 +1794,84 @@ impl Effect for Synth {
 
 const LV_P: usize = 40; // pole 0..4 w krokach 0,1
 
+const LV_COLORS: [ColorSlot; 5] = [
+    slot("edge", "Brzeg plam", 0x922634),
+    slot("hot", "Wnętrze plam", 0xbc4a2a),
+    slot("core", "Rdzeń", 0xd48a34),
+    slot("glow", "Poświata", 0x1e0722),
+    slot("bg", "Tło", 0x0c0412),
+];
+
 #[derive(Default)]
 struct Lava {
+    pace: Pace,
+    col: [u32; 5],
     blobs: Vec<[f32; 6]>, // x, promień, okres, faza, kołysanie, amplituda
     dx: Vec<f32>,
     dy: Vec<f32>,
     r2: Vec<f32>,
+    pool_x: Vec<f32>, // "kałuża" lawy na dnie: siła na kolumnę
+    pool_y: Vec<f32>, // i zanik w górę na wiersz
     acc: Vec<f32>,
     pal: Vec<Cell>,
 }
 
 pub fn lava_lamp() -> Box<dyn Effect> {
-    Box::new(Lava::default())
+    Box::new(Lava { col: defaults(&LV_COLORS), ..Default::default() })
 }
 
 impl Effect for Lava {
+    color_api!(LV_COLORS);
+
     fn init(&mut self, g: &mut Grid, cx: &mut Ctx) {
+        self.pace = Pace::ready();
         let (w, h) = (g.cols, g.rows);
         let n = 7;
         self.blobs = (0..n)
             .map(|i| {
                 [
-                    (i as f32 + 0.5) / n as f32 + cx.rng.range(-0.05, 0.05),
-                    cx.rng.range(0.07, 0.13),
-                    cx.rng.range(28.0, 55.0),
+                    (i as f32 + 0.5) / n as f32 + cx.rng.range(-0.04, 0.04),
+                    cx.rng.range(0.055, 0.09),
+                    cx.rng.range(30.0, 56.0),
                     cx.rng.range(0.0, TAU),
-                    cx.rng.range(0.02, 0.06),
-                    cx.rng.range(0.25, 0.42),
+                    cx.rng.range(0.015, 0.04),
+                    cx.rng.range(0.22, 0.4),
                 ]
             })
             .collect();
         self.dx = vec![0.0; n * w];
         self.dy = vec![0.0; n * h];
         self.r2 = vec![0.0; n];
+        self.pool_x = vec![0.0; w];
+        self.pool_y = (0..h)
+            .map(|y| {
+                let up = (h - y) as f32 * ASPECT; // odległość od dna
+                let k = 1.0 / (up + 1.0);
+                k * k * k
+            })
+            .collect();
         self.acc = vec![0.0; w];
-        let bg = 0x0e0416;
+        let [edge, hot, core, glow, bg] = self.col;
+        // g = √pole: 1 na brzegu plamy; poświata → brzeg → gorące wnętrze
         self.pal = (0..LV_P)
             .map(|i| {
                 let f = (i as f32 + 0.5) / 10.0;
-                if f < 0.75 {
-                    space(lerp(bg, 0x2a0826, quant(f / 0.75, 5)))
-                } else if f < 0.9 {
-                    Cell::new('░', 0x8a1c2e, 0x2a0826)
+                if f < 0.55 {
+                    space(lerp(bg, glow, quant(f / 0.55, 4)))
+                } else if f < 0.8 {
+                    Cell::new('·', lerp(glow, edge, 0.55), glow)
                 } else if f < 1.0 {
-                    Cell::new('▒', 0xb02a2a, 0x2a0826)
-                } else if f < 1.2 {
-                    Cell::new('▓', 0xcc3c28, 0x5a1020)
+                    Cell::new('░', scale(edge, 0.95), lerp(glow, edge, 0.04))
+                } else if f < 1.4 {
+                    Cell::new('▒', lerp(edge, hot, 0.45), lerp(glow, edge, 0.17))
+                } else if f < 2.0 {
+                    Cell::new('▓', hot, lerp(glow, hot, 0.3))
+                } else if f < 2.7 {
+                    Cell::new('▓', lerp(hot, core, 0.33), lerp(glow, hot, 0.5))
+                } else if f < 3.4 {
+                    Cell::new('▓', lerp(hot, core, 0.66), lerp(glow, hot, 0.65))
                 } else {
-                    let c = gradient(&[(0.0, 0xd24a26), (0.4, 0xe0702a), (0.75, 0xeb9432), (1.0, 0xf4b848)], quant((f - 1.2) / 2.6, 6));
-                    Cell::new('█', c, c)
+                    Cell::new('▓', core, lerp(glow, hot, 0.8))
                 }
             })
             .collect();
@@ -1503,9 +1879,12 @@ impl Effect for Lava {
     }
 
     fn step(&mut self, g: &mut Grid, cx: &mut Ctx) {
+        if self.pace.due(cx.dt).is_none() {
+            return;
+        }
         let (w, h) = (g.cols, g.rows);
         let n = self.blobs.len();
-        if self.dx.len() != n * w || self.dy.len() != n * h {
+        if self.dx.len() != n * w || self.dy.len() != n * h || self.pool_y.len() != h {
             return;
         }
         let t = cx.t;
@@ -1522,22 +1901,34 @@ impl Effect for Lava {
                 self.dx[j * w + x] = d * d;
             }
             for y in 0..h {
-                let d = (y as f32 + 0.5) * ASPECT - by;
+                // plamy lekko wydłużone w pionie
+                let d = ((y as f32 + 0.5) * ASPECT - by) * 0.78;
                 self.dy[j * h + y] = d * d + 0.5;
             }
         }
+        // falujący poziom kałuży na dnie
+        let pr = hv * 0.08;
+        for x in 0..w {
+            let p = pr * (1.0 + 0.35 * (x as f32 * 0.045 + t * 0.21).sin() + 0.2 * (x as f32 * 0.11 - t * 0.13).sin());
+            self.pool_x[x] = p * p * p;
+        }
         for y in 0..h {
-            self.acc.fill(0.0);
+            let py = self.pool_y[y];
+            for (a, &p) in self.acc.iter_mut().zip(&self.pool_x) {
+                *a = p * py;
+            }
             for j in 0..n {
                 let (dyj, r2) = (self.dy[j * h + y], self.r2[j]);
                 let dx = &self.dx[j * w..(j + 1) * w];
                 for (a, &d) in self.acc.iter_mut().zip(dx) {
-                    *a += r2 / (d + dyj);
+                    // pole ~ (r/d)^4: plamy łączą się tylko blisko siebie
+                    let q = r2 / (d + dyj);
+                    *a += q * q;
                 }
             }
             let row = &mut g.cells[y * w..(y + 1) * w];
             for (c, &f) in row.iter_mut().zip(&self.acc) {
-                *c = self.pal[((f * 10.0) as usize).min(LV_P - 1)];
+                *c = self.pal[((f.sqrt() * 10.0) as usize).min(LV_P - 1)];
             }
         }
     }

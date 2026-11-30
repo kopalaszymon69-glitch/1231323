@@ -24,6 +24,31 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 pub const SURFACE_CLASS: PCWSTR = w!("GlyphwallSurface");
 /// Ile wierszy znaków łączymy w jedno wywołanie rysowania.
 const BAND: usize = 8;
+/// Przerwa (w komórkach), poniżej której sąsiednie zmiany rysujemy razem.
+const GAP: usize = 6;
+
+/// Odcinki zmienionych komórek w wierszu (sklejone, gdy przerwa ≤ GAP).
+/// Zwraca liczbę komórek objętych odcinkami.
+fn row_runs(a: &[crate::grid::Cell], b: &[crate::grid::Cell], out: &mut Vec<(usize, usize)>) -> usize {
+    out.clear();
+    let mut cur: Option<(usize, usize)> = None;
+    for (i, (x, y)) in a.iter().zip(b).enumerate() {
+        if x != y {
+            cur = match cur {
+                Some((s, e)) if i - e <= GAP => Some((s, i)),
+                Some(run) => {
+                    out.push(run);
+                    Some((i, i))
+                }
+                None => Some((i, i)),
+            };
+        }
+    }
+    if let Some(run) = cur {
+        out.push(run);
+    }
+    out.iter().map(|(s, e)| e - s + 1).sum()
+}
 
 pub struct Surface {
     pub hwnd: HWND,
@@ -39,6 +64,7 @@ pub struct Surface {
     h: i32,
     margin: u32,
     buf: Vec<u32>,
+    runs: Vec<(usize, usize)>,
     /// Monitor zasłonięty innym oknem (zmaksymalizowanym itp.).
     pub covered: bool,
 }
@@ -61,15 +87,6 @@ fn bmi(w: i32, h: i32) -> BITMAPINFO {
 impl Surface {
     pub fn is_static(&self) -> bool {
         self.runner.is_static()
-    }
-
-    /// Zakres kolumn różniących się w wierszu `r` (albo None).
-    fn row_span(&self, r: usize) -> Option<(usize, usize)> {
-        let a = self.runner.grid.row(r);
-        let b = self.shown.row(r);
-        let first = a.iter().zip(b).position(|(x, y)| x != y)?;
-        let last = a.iter().zip(b).rposition(|(x, y)| x != y)?;
-        Some((first, last))
     }
 
     /// Rysuje pas wierszy r0..r1, kolumny c0..=c1, z siatki `src_shown`
@@ -104,34 +121,51 @@ impl Surface {
         }
     }
 
-    /// Wysyła na ekran tylko zmienione komórki. Zwraca liczbę narysowanych pasów.
+    /// Wysyła na ekran tylko zmienione komórki. Zwraca liczbę wywołań rysowania.
+    ///
+    /// Wiersze z rozrzuconymi zmianami (deszcz, gwiazdy) są rysowane krótkimi
+    /// odcinkami; wiersze zmienione prawie w całości (plazma) – pasami po kilka
+    /// wierszy naraz.
     fn present(&mut self, hdc: HDC) -> usize {
-        let rows = self.runner.grid.rows;
-        let mut bands = 0;
+        let (rows, cols) = (self.runner.grid.rows, self.runner.grid.cols);
+        let mut runs = std::mem::take(&mut self.runs);
+        let mut calls = 0;
         let mut r = 0;
         while r < rows {
-            let Some((mut c0, mut c1)) = self.row_span(r) else {
+            let changed = row_runs(self.runner.grid.row(r), self.shown.row(r), &mut runs);
+            if runs.is_empty() {
                 r += 1;
                 continue;
-            };
-            let mut r1 = r + 1;
-            while r1 < rows && r1 - r < BAND {
-                match self.row_span(r1) {
-                    Some((a, b)) => {
-                        c0 = c0.min(a);
-                        c1 = c1.max(b);
-                        r1 += 1;
-                    }
-                    None => break,
-                }
             }
-            self.draw_band(hdc, r, r1, c0, c1, false);
-            let cols = self.shown.cols;
-            self.shown.cells[r * cols..r1 * cols].copy_from_slice(&self.runner.grid.cells[r * cols..r1 * cols]);
-            bands += 1;
-            r = r1;
+            if changed * 2 >= cols {
+                // Gęsto: pas kilku kolejnych gęstych wierszy.
+                let (mut c0, mut c1) = (runs[0].0, runs[runs.len() - 1].1);
+                let mut r1 = r + 1;
+                while r1 < rows && r1 - r < BAND {
+                    let ch = row_runs(self.runner.grid.row(r1), self.shown.row(r1), &mut runs);
+                    if runs.is_empty() || ch * 2 < cols {
+                        break;
+                    }
+                    c0 = c0.min(runs[0].0);
+                    c1 = c1.max(runs[runs.len() - 1].1);
+                    r1 += 1;
+                }
+                self.draw_band(hdc, r, r1, c0, c1, false);
+                calls += 1;
+                self.shown.cells[r * cols..r1 * cols].copy_from_slice(&self.runner.grid.cells[r * cols..r1 * cols]);
+                r = r1;
+            } else {
+                for i in 0..runs.len() {
+                    let (a, b) = runs[i];
+                    self.draw_band(hdc, r, r + 1, a, b, false);
+                    calls += 1;
+                }
+                self.shown.cells[r * cols..(r + 1) * cols].copy_from_slice(&self.runner.grid.cells[r * cols..(r + 1) * cols]);
+                r += 1;
+            }
         }
-        bands
+        self.runs = runs;
+        calls
     }
 
     /// Pełne przerysowanie (WM_PAINT): marginesy + wszystkie wiersze.
@@ -237,6 +271,7 @@ impl Animator {
                 h,
                 margin,
                 buf: vec![0; w as usize * atlas.ch * 2],
+                runs: Vec::with_capacity(64),
                 runner,
                 atlas,
                 shown,
