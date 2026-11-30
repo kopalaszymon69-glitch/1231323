@@ -2,7 +2,7 @@
   "mode": "static",
   "source": {
     "type": "file",
-    "path": "D:\\a\\1231323\\1231323\\ascii-tapeta\\ci\\napis.txt"
+    "path": "D:\\a\\1231323\\1231323\\ascii-tapeta\\ci\\krajobraz.jpg"
   },
   "monitors": "separate",
   "monitor_sources": {},
@@ -26,7 +26,7 @@
   "pause_battery": true,
   "autostart": false,
   "recent_files": [
-    "D:\\a\\1231323\\1231323\\ascii-tapeta\\ci\\napis.txt",
-    "D:\\a\\1231323\\1231323\\ascii-tapeta\\ci\\krajobraz.jpg"
+    "D:\\a\\1231323\\1231323\\ascii-tapeta\\ci\\krajobraz.jpg",
+    "D:\\a\\1231323\\1231323\\ascii-tapeta\\ci\\napis.txt"
   ]
 }

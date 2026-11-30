@@ -3,12 +3,12 @@ Ekran: {X=0,Y=0,Width=1024,Height=768}
 Explorer działa: True
 Tapeta przed: C:\Windows\web\wallpaper\Windows\img0.jpg
 Tapeta po starcie: C:\Users\runneradmin\AppData\Roaming\Microsoft\Windows\Themes\TranscodedWallpaper
-Tryb statyczny (ekran powitalny): CPU 0% (z 4 rdzeni, 60s), RAM (Menedżer zadań) 0.5 MB, zestaw roboczy 1.2 MB, prywatne 2.2 MB
+Tryb statyczny (ekran powitalny): CPU 0% (z 4 rdzeni, 60s), RAM (Menedżer zadań) 0.3 MB, zestaw roboczy 0.7 MB, prywatne 2.2 MB
 Tapeta po wczytaniu JPG: C:\Users\runneradmin\AppData\Roaming\Microsoft\Windows\Themes\TranscodedWallpaper
 Tapeta po wczytaniu TXT: C:\Users\runneradmin\AppData\Roaming\Microsoft\Windows\Themes\TranscodedWallpaper
-Tryb statyczny (po 3 zmianach tapety): CPU 0% (z 4 rdzeni, 30s), RAM (Menedżer zadań) 0.3 MB, zestaw roboczy 0.5 MB, prywatne 2.2 MB
-Okno programu znalezione: False
+Tryb statyczny (po 3 zmianach tapety): CPU 0% (z 4 rdzeni, 30s), RAM (Menedżer zadań) 0.3 MB, zestaw roboczy 0.5 MB, prywatne 2.3 MB
+Okno programu znalezione: True
 Tapeta po wyborze pliku w oknie: C:\Users\runneradmin\AppData\Roaming\Microsoft\Windows\Themes\TranscodedWallpaper
-Ostatnie pliki w ustawieniach: D:\a\1231323\1231323\ascii-tapeta\ci\napis.txt | D:\a\1231323\1231323\ascii-tapeta\ci\krajobraz.jpg
+Ostatnie pliki w ustawieniach: D:\a\1231323\1231323\ascii-tapeta\ci\krajobraz.jpg | D:\a\1231323\1231323\ascii-tapeta\ci\napis.txt
 Proces po wyjściu działa: False
 Tapeta po wyjściu: C:\Windows\web\wallpaper\Windows\img0.jpg
