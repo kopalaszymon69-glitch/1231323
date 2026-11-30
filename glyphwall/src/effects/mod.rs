@@ -22,7 +22,9 @@ use crate::grid::{Cell, Grid};
 mod algo;
 mod code;
 mod demo;
+mod flora;
 mod gadgets;
+mod japan;
 mod nature;
 pub mod overlay;
 mod space;
@@ -54,6 +56,17 @@ pub struct Ctx {
     pub clock: Clock,
 }
 
+/// Kolor elementu tapety, który użytkownik może zmienić w oknie „Kolory”.
+#[derive(Clone, Copy, Debug)]
+pub struct ColorSlot {
+    /// Stały identyfikator (zapisywany w ustawieniach), np. "head".
+    pub id: &'static str,
+    /// Nazwa w oknie kolorów, np. "Głowa strumienia".
+    pub name: &'static str,
+    /// Kolor domyślny 0x00RRGGBB.
+    pub default: u32,
+}
+
 pub trait Effect {
     /// Wywoływane na starcie i po każdej zmianie rozmiaru. Siatka jest
     /// wtedy wypełniona spacjami na czarnym tle.
@@ -64,6 +77,12 @@ pub trait Effect {
     fn is_static(&self) -> bool {
         false
     }
+    /// Kolory, które użytkownik może zmienić (kolejność = indeksy w `set_colors`).
+    fn colors(&self) -> &'static [ColorSlot] {
+        &[]
+    }
+    /// Ustawia kolory (w kolejności z `colors()`). Zawsze potem wołane jest `init`.
+    fn set_colors(&mut self, _colors: &[u32]) {}
     /// Tylko dla tymczasowej zaślepki (tapeta jeszcze niegotowa).
     fn is_placeholder(&self) -> bool {
         false
@@ -88,8 +107,10 @@ pub const CAT_SPACE: &str = "Kosmos";
 pub const CAT_DEMO: &str = "Demoscena i geometria";
 pub const CAT_ALGO: &str = "Algorytmy";
 pub const CAT_GADGETS: &str = "Gadżety";
+pub const CAT_FLORA: &str = "Kwiaty i ornamenty";
+pub const CAT_JAPAN: &str = "Sakura i Japonia";
 
-pub const CATEGORIES: &[&str] = &[CAT_CODE, CAT_NATURE, CAT_WATER, CAT_SPACE, CAT_DEMO, CAT_ALGO, CAT_GADGETS];
+pub const CATEGORIES: &[&str] = &[CAT_FLORA, CAT_JAPAN, CAT_CODE, CAT_NATURE, CAT_WATER, CAT_SPACE, CAT_DEMO, CAT_ALGO, CAT_GADGETS];
 
 macro_rules! fx {
     ($id:literal, $name:literal, $cat:expr, $f:path) => {
@@ -148,6 +169,22 @@ pub const EFFECTS: &[EffectInfo] = &[
     fx!("digital_clock", "Zegar cyfrowy", CAT_GADGETS, gadgets::digital_clock),
     fx!("analog_clock", "Zegar analogowy", CAT_GADGETS, gadgets::analog_clock),
     fx!("equalizer", "Equalizer", CAT_GADGETS, gadgets::equalizer),
+    fx!("bloom", "Rozkwitający kwiat", CAT_FLORA, flora::bloom),
+    fx!("halftone_blossoms", "Kwiaty wiśni w rastrze", CAT_FLORA, flora::halftone_blossoms),
+    fx!("higanbana", "Pajęcze lilie", CAT_FLORA, flora::higanbana),
+    fx!("rose_halftone", "Róża w rastrze", CAT_FLORA, flora::rose_halftone),
+    fx!("lotus", "Lotos na wodzie", CAT_FLORA, flora::lotus),
+    fx!("wisteria", "Glicynia", CAT_FLORA, flora::wisteria),
+    fx!("dandelion", "Dmuchawiec", CAT_FLORA, flora::dandelion),
+    fx!("butterflies", "Motyle", CAT_FLORA, flora::butterflies),
+    fx!("sakura_tree", "Drzewo sakury", CAT_JAPAN, japan::sakura_tree),
+    fx!("sakura_moon", "Sakura w pełni księżyca", CAT_JAPAN, japan::sakura_moon),
+    fx!("katana_flowers", "Ostrze w kwiatach", CAT_JAPAN, japan::katana_flowers),
+    fx!("koi_pond", "Staw z karpiami koi", CAT_JAPAN, japan::koi_pond),
+    fx!("bamboo", "Bambusowy las", CAT_JAPAN, japan::bamboo),
+    fx!("lanterns", "Lampiony na wodzie", CAT_JAPAN, japan::lanterns),
+    fx!("torii_mist", "Brama torii we mgle", CAT_JAPAN, japan::torii_mist),
+    fx!("paper_cranes", "Papierowe żurawie", CAT_JAPAN, japan::paper_cranes),
 ];
 
 pub fn find(id: &str) -> Option<&'static EffectInfo> {
@@ -184,6 +221,17 @@ impl Runner {
 
     pub fn is_static(&self) -> bool {
         self.effect.is_static()
+    }
+
+    pub fn colors(&self) -> &'static [ColorSlot] {
+        self.effect.colors()
+    }
+
+    /// Nowe kolory: efekt rysuje się od nowa.
+    pub fn recolor(&mut self, colors: &[u32]) {
+        self.effect.set_colors(colors);
+        self.grid.fill(Cell::new(' ', 0xFFFFFF, 0));
+        self.effect.init(&mut self.grid, &mut self.cx);
     }
 
     /// Następna klatka po `dt` sekundach.
@@ -370,7 +418,7 @@ mod tests {
     /// Każda tapeta musi działać bez awarii na małych i dużych siatkach.
     #[test]
     fn all_effects_run_on_all_sizes() {
-        assert_eq!(EFFECTS.len(), 50);
+        assert_eq!(EFFECTS.len(), 66);
         for info in EFFECTS {
             for &(c, r) in &[(8usize, 4usize), (80, 24), (240, 65), (450, 140)] {
                 let mut run = Runner::new(info.id, c, r, 1, Clock { h: 10, m: 8, s: 30, ms: 0 }).unwrap();
@@ -379,6 +427,24 @@ mod tests {
                     run.step(if i % 50 == 49 { 0.4 } else { 1.0 / 12.0 }, clock);
                 }
                 assert_eq!(run.grid.cells.len(), c * r, "{}", info.id);
+            }
+        }
+    }
+
+    /// Kolory: identyfikatory unikalne, a zmiana kolorów nie psuje efektu.
+    #[test]
+    fn color_slots_valid() {
+        for info in EFFECTS {
+            let e = (info.make)();
+            let slots = e.colors();
+            for (i, a) in slots.iter().enumerate() {
+                assert!(slots[i + 1..].iter().all(|b| b.id != a.id), "{}: powtórzony kolor {}", info.id, a.id);
+            }
+            let mut run = Runner::new(info.id, 60, 20, 1, Clock::default()).unwrap();
+            let custom: Vec<u32> = slots.iter().map(|s| s.default ^ 0x00FF00).collect();
+            run.recolor(&custom);
+            for _ in 0..30 {
+                run.step(1.0 / 12.0, Clock::default());
             }
         }
     }
