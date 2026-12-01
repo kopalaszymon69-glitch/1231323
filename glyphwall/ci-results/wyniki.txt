@@ -1,18 +1,18 @@
 System: Microsoft Windows Server 2025 Datacenter 10.0.26100.0
 Ekran: {X=0,Y=0,Width=1024,Height=768}
 Tapeta przed: C:\Windows\web\wallpaper\Windows\img0.jpg
-Ekran powitalny (animowany kursor): CPU 0.04% całego procesora (0.16% jednego rdzenia, 4 rdzenie), RAM 1.3 MB (prywatne 3.4 MB)
-Tapeta 'matrix': CPU 0.05% całego procesora (0.21% jednego rdzenia, 4 rdzenie), RAM 1.4 MB (prywatne 3.5 MB)
-Tapeta 'radar': CPU 0.03% całego procesora (0.1% jednego rdzenia, 4 rdzenie), RAM 1.4 MB (prywatne 3.5 MB)
-Tapeta 'synthwave': CPU 0.03% całego procesora (0.1% jednego rdzenia, 4 rdzenie), RAM 1.4 MB (prywatne 3.5 MB)
-Pulpit zasłonięty oknem (powinna być pauza): CPU 0% całego procesora (0% jednego rdzenia, 4 rdzenie), RAM 1.5 MB (prywatne 3.4 MB)
-Po odsłonięciu pulpitu: CPU 0.12% całego procesora (0.47% jednego rdzenia, 4 rdzenie), RAM 1.6 MB (prywatne 3.4 MB)
-Zdjęcie + deszcz znaków: CPU 0.36% całego procesora (1.46% jednego rdzenia, 4 rdzenie), RAM 1.4 MB (prywatne 3.4 MB)
-Animowany GIF: CPU 0.29% całego procesora (1.15% jednego rdzenia, 4 rdzenie), RAM 1.4 MB (prywatne 3.8 MB)
-[1796067986] Przyciski: widoczne 232x24 Prev=796,149 Next=980,149 Settings=1004,149
+Ekran powitalny (animowany kursor): CPU 0% całego procesora (0% jednego rdzenia, 4 rdzenie), RAM 1.9 MB (prywatne 3.8 MB)
+Tapeta 'matrix': CPU 0.49% całego procesora (1.98% jednego rdzenia, 4 rdzenie), RAM 1.4 MB (prywatne 3.9 MB)
+Tapeta 'radar': CPU 0% całego procesora (0% jednego rdzenia, 4 rdzenie), RAM 1.5 MB (prywatne 3.9 MB)
+Tapeta 'synthwave': CPU 0.13% całego procesora (0.52% jednego rdzenia, 4 rdzenie), RAM 1.5 MB (prywatne 3.9 MB)
+Pulpit zasłonięty oknem (powinna być pauza): CPU 0% całego procesora (0% jednego rdzenia, 4 rdzenie), RAM 1.8 MB (prywatne 3.8 MB)
+Po odsłonięciu pulpitu: CPU 0.08% całego procesora (0.31% jednego rdzenia, 4 rdzenie), RAM 1.9 MB (prywatne 3.8 MB)
+Zdjęcie + deszcz znaków: CPU 0.21% całego procesora (0.83% jednego rdzenia, 4 rdzenie), RAM 1.4 MB (prywatne 3.9 MB)
+Animowany GIF: CPU 0.1% całego procesora (0.42% jednego rdzenia, 4 rdzenie), RAM 1.5 MB (prywatne 4.2 MB)
+[1796129072] Przyciski: widoczne 232x24 Prev=796,149 Next=980,149 Settings=1004,149
 Tapeta po 2× Następna: red_alert
 Nie znaleziono przycisku Colors
 Tapeta w trybie statycznym: C:\Users\runneradmin\AppData\Roaming\Microsoft\Windows\Themes\TranscodedWallpaper
-Tryb statyczny: CPU 0% całego procesora (0% jednego rdzenia, 4 rdzenie), RAM 0.1 MB (prywatne 2.6 MB)
+Tryb statyczny: CPU 0% całego procesora (0% jednego rdzenia, 4 rdzenie), RAM 0.1 MB (prywatne 2.7 MB)
 Proces po wyjściu działa: False
 Tapeta po wyjściu: C:\Windows\web\wallpaper\Windows\img0.jpg
