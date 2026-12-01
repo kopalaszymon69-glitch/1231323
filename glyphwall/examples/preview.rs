@@ -115,8 +115,9 @@ fn anim(args: &[String]) {
                     panel: std::env::var("HUD_INV").is_err(),
                     invert: std::env::var("HUD_INV").is_ok(),
                     weather: true,
+                    music: true,
                 };
-                let d = glyphwall::hud::HudData { h: 21, m: 37, s: 5, weekday: 1, day: 30, month: 11, year: 2026, cpu: 0.07, ram_used_gb: 9.8, ram_total_gb: 16.0, weather: glyphwall::hud::weather_line(4.2, 61, "Warsaw", false) };
+                let d = glyphwall::hud::HudData { h: 21, m: 37, s: 5, weekday: 1, day: 30, month: 11, year: 2026, cpu: 0.07, ram_used_gb: 9.8, ram_total_gb: 16.0, weather: glyphwall::hud::weather_line(4.2, 61, "Warsaw", false), music: glyphwall::hud::music_line("Daft Punk", "Something About Us (Official Audio) – Discovery 2001 Remaster") };
                 glyphwall::hud::stamp(&mut shown, &hc, &d);
             }
             let px = render_grid(&shown, &mut atlas, fw, fh);

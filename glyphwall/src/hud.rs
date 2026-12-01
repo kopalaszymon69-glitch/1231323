@@ -43,6 +43,8 @@ pub struct HudConfig {
     /// Przyciemnij tapetę pod nakładką (czytelność).
     pub panel: bool,
     pub weather: bool,
+    /// "Teraz gra" (Spotify, YouTube…).
+    pub music: bool,
     /// Tryb "Invert/Difference": znaki nakładki w kolorze |kolor − to, co pod spodem|,
     /// czyli jasne na ciemnym i ciemne na jasnym – czytelne na każdej tapecie.
     pub invert: bool,
@@ -50,7 +52,7 @@ pub struct HudConfig {
 
 impl HudConfig {
     pub fn enabled(&self) -> bool {
-        self.clock || self.date || self.system || self.weather || !self.text.trim().is_empty()
+        self.clock || self.date || self.system || self.weather || self.music || !self.text.trim().is_empty()
     }
 }
 
@@ -72,6 +74,8 @@ pub struct HudData {
     pub ram_total_gb: f32,
     /// Gotowy wiersz pogody (pusty = brak danych).
     pub weather: String,
+    /// Co teraz gra (pusty = nic).
+    pub music: String,
 }
 
 const DAYS: [&str; 7] = ["SUNDAY", "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY"];
@@ -171,6 +175,17 @@ pub fn weather_line(temp_c: f32, code: u32, place: &str, fahrenheit: bool) -> St
     format!("{icon} {t} · {text} · {}", place.to_uppercase())
 }
 
+/// Wiersz "teraz gra": "♪ WYKONAWCA — TYTUŁ" (bez znaków spoza BMP, np. emoji).
+pub fn music_line(artist: &str, title: &str) -> String {
+    let clean = |s: &str| s.chars().filter(|c| (*c as u32) < 0x10000 && !c.is_control()).collect::<String>().trim().to_uppercase();
+    let (a, t) = (clean(artist), clean(title));
+    if a.is_empty() || t.contains(&a) {
+        format!("♪ {t}")
+    } else {
+        format!("♪ {a} — {t}")
+    }
+}
+
 /// Tryb mieszania "Difference": |a − b| dla każdego kanału.
 fn difference(a: u32, b: u32) -> u32 {
     let d = |s: u32| ((a >> s) & 0xFF).abs_diff((b >> s) & 0xFF) << s;
@@ -226,6 +241,9 @@ pub fn stamp(g: &mut Grid, cfg: &HudConfig, d: &HudData) -> Option<(i32, i32, i3
             lines.push(text_line(&w, dim));
         }
     }
+    // "Teraz gra": nie może poszerzać panelu – przycinamy do szerokości
+    // pozostałych wierszy (zegar, data…), a sam wiersz ma najwyżej 44 znaki.
+    let music_at = (cfg.music && !d.music.is_empty()).then_some(lines.len());
     if cfg.system {
         if !lines.is_empty() {
             lines.push(text_line("", dim));
@@ -247,6 +265,25 @@ pub fn stamp(g: &mut Grid, cfg: &HudConfig, d: &HudData) -> Option<(i32, i32, i3
         }
         for l in txt.lines().take(6) {
             lines.push(text_line(l, cfg.color));
+        }
+    }
+    if let Some(at) = music_at {
+        let others = lines.iter().map(|l| l.cells.len()).max().unwrap_or(0);
+        let maxw = if others >= 12 { others } else { 44 };
+        let mut m: Vec<char> = d.music.chars().collect();
+        if m.len() > maxw {
+            m.truncate(maxw.saturating_sub(1));
+            while m.last() == Some(&' ') {
+                m.pop();
+            }
+            m.push('…');
+        }
+        let line = text_line(&m.into_iter().collect::<String>(), dim);
+        if at > 0 && !cfg.date && !cfg.weather {
+            lines.insert(at, text_line("", dim));
+            lines.insert(at + 1, line);
+        } else {
+            lines.insert(at, line);
         }
     }
     if lines.is_empty() {
@@ -322,12 +359,13 @@ mod tests {
             panel: true,
             invert: false,
             weather: true,
+            music: true,
         }
     }
 
     #[test]
     fn stamps_on_all_sizes_and_positions() {
-        let d = HudData { h: 21, m: 37, s: 5, weekday: 1, day: 30, month: 11, year: 2026, cpu: 0.23, ram_used_gb: 9.8, ram_total_gb: 16.0, weather: weather_line(4.2, 61, "Warsaw", false) };
+        let d = HudData { h: 21, m: 37, s: 5, weekday: 1, day: 30, month: 11, year: 2026, cpu: 0.23, ram_used_gb: 9.8, ram_total_gb: 16.0, weather: weather_line(4.2, 61, "Warsaw", false), music: music_line("Some Very Long Artist Name", "An Extremely Long Song Title (Official Video) [Remastered 2026]") };
         for &(c, r) in &[(1usize, 1usize), (8, 4), (80, 24), (240, 65)] {
             for (id, _) in POSITIONS {
                 let mut g = Grid::new(c, r, Cell::new(' ', 0x808080, 0x101010));
@@ -343,6 +381,9 @@ mod tests {
         assert!(text.contains("MONDAY · 30 NOVEMBER 2026"));
         assert!(text.contains("hello"));
         assert!(text.contains("4°C · LIGHT RAIN · WARSAW"));
+        assert!(text.contains("♪ SOME VERY LONG ARTIST NAME"));
+        // Wiersz muzyki nie poszerza panelu: przycięty z "…".
+        assert!(text.contains('…'));
     }
 
     #[test]

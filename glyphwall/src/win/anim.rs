@@ -249,6 +249,8 @@ pub struct Animator {
     hud_t: Instant,
     /// Ostatni wiersz pogody.
     weather: String,
+    /// Co teraz gra.
+    music: String,
 }
 
 /// Odczyt zegara, daty i użycia CPU/RAM dla nakładki.
@@ -295,6 +297,7 @@ impl SysStats {
                 ram_used_gb: (ms.ullTotalPhys.saturating_sub(ms.ullAvailPhys)) as f32 / gb,
                 ram_total_gb: ms.ullTotalPhys as f32 / gb,
                 weather: String::new(),
+                music: String::new(),
             }
         }
     }
@@ -404,7 +407,7 @@ impl Animator {
                 let _ = InvalidateRect(Some(s.hwnd), None, false);
             }
         }
-        Ok((Animator { host, surfaces, last: Instant::now(), hud: hud_cfg, hud_data, stats, hud_t: Instant::now(), weather: String::new() }, warnings))
+        Ok((Animator { host, surfaces, last: Instant::now(), hud: hud_cfg, hud_data, stats, hud_t: Instant::now(), weather: String::new(), music: String::new() }, warnings))
     }
 
     /// Czy któraś powierzchnia potrzebuje kolejnych klatek.
@@ -423,6 +426,13 @@ impl Animator {
     }
 
     /// Nowe ustawienia nakładki.
+    /// Nowy wiersz "teraz gra".
+    pub fn set_music(&mut self, line: String) {
+        self.music = line;
+        let hud = self.hud.clone();
+        self.set_hud(hud);
+    }
+
     /// Nowy wiersz pogody.
     pub fn set_weather(&mut self, line: String) {
         self.weather = line;
@@ -434,6 +444,7 @@ impl Animator {
         self.hud = hud;
         self.hud_data = self.stats.read();
         self.hud_data.weather = self.weather.clone();
+        self.hud_data.music = self.music.clone();
         for s in self.surfaces.iter_mut().filter(|s| s.has_hud) {
             s.compose(Some((&self.hud, &self.hud_data)));
             unsafe {
@@ -460,6 +471,7 @@ impl Animator {
         if hud_on && now.duration_since(self.hud_t).as_millis() >= 500 {
             self.hud_data = self.stats.read();
             self.hud_data.weather = self.weather.clone();
+            self.hud_data.music = self.music.clone();
             self.hud_t = now;
         }
         for s in self.surfaces.iter_mut() {

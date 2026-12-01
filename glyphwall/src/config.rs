@@ -107,6 +107,8 @@ pub struct Config {
     pub hud_weather: bool,
     pub weather_city: String,
     pub weather_fahrenheit: bool,
+    /// "Teraz gra" w nakładce (Spotify, YouTube…).
+    pub hud_music: bool,
 }
 
 impl Default for Config {
@@ -152,6 +154,7 @@ impl Default for Config {
             hud_weather: false,
             weather_city: String::new(),
             weather_fahrenheit: false,
+            hud_music: true,
         }
     }
 }
@@ -201,6 +204,7 @@ impl Config {
             panel: self.hud_panel,
             invert: self.hud_invert,
             weather: self.hud_weather && !self.weather_city.trim().is_empty(),
+            music: self.hud_music,
         }
     }
 

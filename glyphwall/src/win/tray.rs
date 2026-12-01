@@ -320,6 +320,7 @@ fn build(m: &MenuModel) -> Menu {
     hud.sub("Clock size", hs);
     hud.item(ID_HUD + 2, "Date", c.hud_date, true);
     hud.item(ID_HUD + 3, "CPU && RAM usage", c.hud_system, true);
+    hud.item(ID_HUD + 8, "Now playing (Spotify, YouTube…)", c.hud_music, true);
     hud.item(ID_HUD + 6, "Weather", c.hud_weather, true);
     let city = if c.weather_city.trim().is_empty() { "Weather city…".to_string() } else { format!("Weather city: {}…", c.weather_city.trim()) };
     hud.item(ID_WEATHER_CITY, &city, false, true);
@@ -467,7 +468,7 @@ fn decode(id: u32) -> Option<Cmd> {
                 Cmd::Fps(FPS[i])
             } else if let Some(i) = r(ID_AUTO, 4) {
                 Cmd::AutoPause(i)
-            } else if let Some(i) = r(ID_HUD, 8) {
+            } else if let Some(i) = r(ID_HUD, 9) {
                 Cmd::HudToggle(i)
             } else if let Some(i) = r(ID_HUD_SIZE, crate::hud::SIZES.len()) {
                 Cmd::HudSize(i)

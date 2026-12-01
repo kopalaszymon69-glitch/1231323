@@ -163,7 +163,7 @@ pub fn open(m: Model, on: fn(Cmd)) {
         let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
         let _ = GetMonitorInfoW(hm, &mut mi);
         let style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
-        let (cw, ch) = (s(660), s(530));
+        let (cw, ch) = (s(660), s(556));
         let mut r = RECT { left: 0, top: 0, right: cw, bottom: ch };
         let _ = AdjustWindowRectEx(&mut r, style, false, WINDOW_EX_STYLE(0));
         let (ww, wh) = (r.right - r.left, r.bottom - r.top);
@@ -287,6 +287,8 @@ pub fn open(m: Model, on: fn(Cmd)) {
         y += rowh;
         check!(x, y, s(140), "Date", c.hud_date, Act::Cmd(Cmd::HudToggle(2)));
         check!(x + s(150), y, wcol - s(150), "CPU && RAM usage", c.hud_system, Act::Cmd(Cmd::HudToggle(3)));
+        y += rowh;
+        check!(x, y, "Now playing (Spotify, YouTube…)", c.hud_music, Act::Cmd(Cmd::HudToggle(8)));
         y += rowh;
         check!(x, y, s(85), "Weather", c.hud_weather, Act::Cmd(Cmd::HudToggle(6)));
         check!(x + s(90), y, s(55), "°F", c.weather_fahrenheit, Act::Cmd(Cmd::HudToggle(7)));

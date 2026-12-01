@@ -41,6 +41,7 @@ const WM_RUN_QUEUE: u32 = WM_APP + 2;
 const WM_CHECK_PAUSE: u32 = WM_APP + 3;
 const WM_REPAINT: u32 = WM_APP + 4;
 const WM_WEATHER: u32 = WM_APP + 5;
+const WM_MEDIA: u32 = WM_APP + 6;
 
 const TIMER_TRAY_RETRY: usize = 1;
 const TIMER_REAPPLY: usize = 2;
@@ -79,6 +80,8 @@ pub struct App {
     weather: String,
     /// Ostatnio zapisane w dzienniku warunki pauzy.
     last_pause_info: String,
+    /// Co teraz gra (wiersz nakładki).
+    music: String,
 }
 
 thread_local! {
@@ -289,7 +292,11 @@ impl App {
                     4 => c.hud_panel = !c.hud_panel,
                     5 => c.hud_invert = !c.hud_invert,
                     6 => c.hud_weather = !c.hud_weather,
-                    _ => c.weather_fahrenheit = !c.weather_fahrenheit,
+                    7 => c.weather_fahrenheit = !c.weather_fahrenheit,
+                    _ => c.hud_music = !c.hud_music,
+                }
+                if i == 8 {
+                    super::media::watch(self.cfg.hud_music, self.hwnd, WM_MEDIA);
                 }
                 if i == 6 && self.cfg.hud_weather && self.cfg.weather_city.trim().is_empty() {
                     // Pierwsze włączenie pogody – zapytaj o miasto.
@@ -519,6 +526,20 @@ impl App {
         }
     }
 
+    /// Zmienił się utwór (albo muzyka ucichła).
+    fn on_media(&mut self, m: Option<(String, String)>) {
+        self.music = m.map(|(a, t)| crate::hud::music_line(&a, &t)).unwrap_or_default();
+        let line = self.music.clone();
+        let before = self.animator.as_ref().and_then(|a| a.hud_rect());
+        if let Some(a) = self.animator.as_mut() {
+            a.set_music(line);
+        }
+        // Panel urósł albo się zmniejszył o wiersz – przyciski idą za nim.
+        if self.animator.as_ref().and_then(|a| a.hud_rect()) != before {
+            self.refresh_widget(true);
+        }
+    }
+
     fn on_weather(&mut self, r: Result<super::weather::Weather, String>) {
         match r {
             Ok(w) => {
@@ -607,6 +628,13 @@ impl App {
         self.monitors = mons.clone();
         let (a, warnings) = Animator::start(anim::targets(&mons, &self.cfg), &self.cfg)?;
         self.animator = Some(a);
+        super::media::watch(self.cfg.hud_music, self.hwnd, WM_MEDIA);
+        if !self.music.is_empty() {
+            let line = self.music.clone();
+            if let Some(a) = self.animator.as_mut() {
+                a.set_music(line);
+            }
+        }
         if !self.weather.is_empty() {
             let line = self.weather.clone();
             if let Some(a) = self.animator.as_mut() {
@@ -978,6 +1006,11 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             SetTimer(Some(hwnd), TIMER_PAUSE_CHECK, 300, None);
             LRESULT(0)
         }
+        WM_MEDIA => {
+            let m = *Box::from_raw(lp.0 as *mut Option<(String, String)>);
+            with_app(|a| a.on_media(m));
+            LRESULT(0)
+        }
         WM_WEATHER => {
             let r = *Box::from_raw(lp.0 as *mut Result<super::weather::Weather, String>);
             with_app(|a| a.on_weather(r));
@@ -1157,6 +1190,7 @@ pub fn run(paths: Paths, file_arg: Option<String>) {
             hook: None,
             weather: String::new(),
             last_pause_info: "?".into(),
+            music: String::new(),
         };
         APP.with(|a| *a.borrow_mut() = Some(app));
         with_app(|a| {
